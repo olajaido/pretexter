@@ -1,0 +1,44 @@
+# First real call (gate G1): local server + tunnel
+
+No AWS needed. About 10 minutes. Cost: the number ($1.15/month) plus about $0.08 a minute
+while you talk (Conversation Relay $0.07 + inbound $0.0085).
+
+## 1. Install (once)
+```bash
+cd pretexter && git pull && pip install -e '.[dev]'
+brew install cloudflared            # free quick tunnels, WebSockets supported, no account
+```
+
+## 2. Terminal 1: open a tunnel
+```bash
+cloudflared tunnel --url http://localhost:8080
+```
+Copy the `https://<random>.trycloudflare.com` URL it prints. It changes every time you restart.
+
+## 3. Terminal 2: start the server
+```bash
+export PUBLIC_BASE_URL=https://<random>.trycloudflare.com   # from step 2, no trailing slash
+read -s TWILIO_AUTH_TOKEN && export TWILIO_AUTH_TOKEN       # paste from Twilio Console > Account info; not echoed, not in shell history
+ant auth login                                             # if not already signed in (or ANTHROPIC_API_KEY)
+uvicorn --factory pretexter.server:create --port 8080 --log-level info
+```
+Signature validation stays **on**: only requests signed by your Twilio account get through.
+Check: `curl https://<random>.trycloudflare.com/healthz` → `{"status":"ok"}`.
+
+## 4. Point the number at it
+Twilio Console → Phone Numbers → Manage → Active numbers → your number → Voice configuration:
+- A call comes in: **Webhook**, `https://<random>.trycloudflare.com/twiml`, **HTTP POST**
+- Save.
+
+## 5. Call it
+Mark speaks first. Answer as the help desk. Say "end simulation" to stop at any time.
+Things to note for me: did the filler sound natural, any talking over each other, how long
+Mark took to answer, and whether the coach's debrief was audible.
+
+Optional: `PRETEXTER_MARK_TTS_PROVIDER` / `PRETEXTER_MARK_VOICE` (Mark) and
+`PRETEXTER_COACH_TTS_PROVIDER` / `PRETEXTER_COACH_VOICE` (coach) pick voices. Without them
+both use the default en-GB voice.
+
+## 6. Afterwards
+Stop both terminals (Ctrl-C). The tunnel URL dies with it, so calls to the number fail until
+you point it somewhere else. Send me the server log (it masks phone numbers).
