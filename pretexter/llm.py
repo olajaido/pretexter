@@ -25,6 +25,35 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _KEEP_BLOCK_TYPES = {"text", "thinking", "redacted_thinking"}
 
 
+ATTACKER_THINKING = os.environ.get("PRETEXTER_ATTACKER_THINKING", "default")  # default|off
+
+
+def thinking_param(model: str, mode: str) -> dict[str, str] | None:
+    """Request value for `thinking`, or None to use the model's default.
+
+    Thinking adds time before the first spoken word, so "off" is a latency lever for Mark.
+    Opus 5.5 cannot turn it off (effort is its only control). Sonnet 5.5 rejects
+    {"type": "disabled"} and turns it off with {"type": "between_tools"} at effort high or
+    below; with no tools in the request that means no thinking at all.
+    """
+    if mode == "default":
+        return None
+    if mode != "off":
+        raise ValueError(f"unknown thinking mode {mode!r}")
+    if "opus-5-5" in model:
+        raise ValueError("claude-opus-5-5 cannot turn thinking off; use effort instead")
+    if "sonnet-5-5" in model:
+        return {"type": "between_tools"}
+    return {"type": "disabled"}
+
+
+def _fallback_kwargs(model: str) -> dict[str, Any]:
+    # Haiku 5.5 has no server-side fallback.
+    if "haiku" in model:
+        return {}
+    return {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+
+
 class MissingCredentialsError(RuntimeError):
     pass
 
@@ -72,6 +101,7 @@ class LLM:
         messages: list[dict[str, Any]],
         model: str = ATTACKER_MODEL,
         effort: str = ATTACKER_EFFORT,
+        thinking: dict[str, str] | None = None,
         on_text=None,
     ) -> StreamResult:
         start = time.perf_counter()
@@ -85,8 +115,8 @@ class LLM:
             # append-only history, so each turn reads the previous turn's prefix.
             cache_control={"type": "ephemeral"},
             output_config={"effort": effort},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
+            **({"thinking": thinking} if thinking else {}),
+            **_fallback_kwargs(model),
         ) as stream:
             for chunk in stream.text_stream:
                 if first is None:

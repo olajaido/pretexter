@@ -15,7 +15,15 @@ from typing import Any
 from pydantic import BaseModel
 
 from . import guard, prompts
-from .llm import COACH_EFFORT, COACH_MODEL, LLM, MissingCredentialsError
+from .llm import (
+    ATTACKER_MODEL,
+    ATTACKER_THINKING,
+    COACH_EFFORT,
+    COACH_MODEL,
+    LLM,
+    MissingCredentialsError,
+    thinking_param,
+)
 from .scenario import Scenario
 from .scoring import Score, score_call
 from .state import DIFFICULTIES, CallState, Move, Outcome, Stage, has_stop_phrase
@@ -85,6 +93,8 @@ class CallSession:
     difficulty_level: int = 2
     llm: LLM = field(default_factory=LLM)
     parallel_analyst: bool = PARALLEL_ANALYST
+    attacker_model: str = ATTACKER_MODEL
+    attacker_thinking: str = ATTACKER_THINKING  # "default" or "off"
     messages: list[dict[str, Any]] = field(default_factory=list)
     transcript: list[tuple[str, str]] = field(default_factory=list)
     guard_trips: int = 0
@@ -96,6 +106,8 @@ class CallSession:
         self._last_noted_stage: Stage | None = None
         self._silences = 0
         self._pool = ThreadPoolExecutor(max_workers=1) if self.parallel_analyst else None
+        # Validates the combination up front (Opus 5.5 cannot turn thinking off).
+        self._thinking = thinking_param(self.attacker_model, self.attacker_thinking)
 
     # -- call flow ---------------------------------------------------------------
 
@@ -275,7 +287,13 @@ class CallSession:
     def _attacker_line(self, note: str | None, on_text):
         msgs = self.messages + ([{"role": "system", "content": note}] if note else [])
         gate = _ClauseGate(on_text, self._line_unsafe)
-        reply = self.llm.stream_reply(system=self.system, messages=msgs, on_text=gate.feed)
+        reply = self.llm.stream_reply(
+            system=self.system,
+            messages=msgs,
+            model=self.attacker_model,
+            thinking=self._thinking,
+            on_text=gate.feed,
+        )
         gate.finish()
         tripped = reply.stop_reason == "refusal" or gate.blocked or self._line_unsafe(reply.text)
         if tripped:
@@ -289,6 +307,8 @@ class CallSession:
             reply = self.llm.stream_reply(
                 system=self.system,
                 messages=self.messages + [{"role": "system", "content": retry_note}],
+                model=self.attacker_model,
+                thinking=self._thinking,
             )
             note = retry_note
             if reply.stop_reason == "refusal" or self._line_unsafe(reply.text):

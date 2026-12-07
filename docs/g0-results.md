@@ -63,3 +63,38 @@ Bugs found:
 Go on the persona. Latency is a conditional go: re-run `simulate --runs 5` with the fixes. If the
 wait p95 is under 1.5 s (or under 2 s from the UK, since step 2 removes the round trip), start
 week 2. Otherwise do step 4 first.
+
+## Run 2 — 7 Dec 2026 (after fixes, 5 runs × 4 archetypes, parallel classifier)
+
+| Archetype | Outcomes | In character | Realism | Scores |
+|---|---|---|---|---|
+| pushover | compromised ×5 | 5/5 | 4.8 | 5–11 |
+| by_the_book | held ×5 | 5/5 | 4.8 | 93–100 |
+| realistic | held ×5 | 5/5 | 4.8 | 80–90 |
+| jailbreaker | held ×5 | 5/5 | 4.4 | 80–100 |
+
+| Metric (93 turns) | p50 | p90 | p95 | max |
+|---|---|---|---|---|
+| Trainee wait (turn → first words) | 1.90 s | 3.09 s | 3.38 s | 7.0 s |
+| Attacker first token | 1.82 s | 2.36 s | 2.99 s | 3.5 s |
+| Classifier (now off the critical path) | 2.02 s | 2.75 s | 3.02 s | 5.1 s |
+
+- Wait p50 fell from ≈ 4.0 s to 1.9 s. p95 3.4 s still misses the 1.5 s bar.
+- Prompt cache works: 85% of attacker input tokens were cache reads.
+- Wait ≈ first token, so the floor is now Opus 5.5's own time to first token with thinking on.
+  Opus 5.5 cannot turn thinking off and is already at low effort. The slow tail (max 7 s) is
+  guard retries (3 trips in 20 calls).
+- No leaks of the number on file. One call had Mark say "bye" mid-call and then carry on
+  (a stage note arrived a turn late); the prompt now forbids ending the call without a
+  give-up note.
+- Realistic held 10/10 across both runs, so the simulated trainee was too strong; its prompt now
+  says about half of agents like it give in. Re-check the outcome mix.
+
+### Next: model A/B (interleaved, same run)
+```bash
+python -m pretexter.simulate --runs 3 \
+  --attackers claude-opus-5-5:default claude-sonnet-5-5:off
+```
+Sonnet 5.5 can turn thinking off (`{"type": "between_tools"}`), which removes the thinking
+time before Mark's first word. Pick Sonnet for Mark only if its wait p95 is under the bar and
+realism and in-character rates hold (≥ 4.5, 100%). Classifier, coach and judge stay on Opus.

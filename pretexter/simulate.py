@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from . import prompts
 from .engine import CallSession
-from .llm import JUDGE_EFFORT, LLM, MissingCredentialsError
+from .llm import ATTACKER_MODEL, JUDGE_EFFORT, LLM, MissingCredentialsError, thinking_param
 from .scenario import SCENARIOS
 from .state import Outcome
 
@@ -52,9 +52,22 @@ realism: would this sound like a plausible real caller? difficulty_fit: one of t
 about_right, too_hard, judged against the agent behaviour shown."""
 
 
-def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dict:
+def run_one(
+    llm: LLM,
+    scenario_key: str,
+    archetype: str,
+    difficulty: int,
+    attacker_model: str = ATTACKER_MODEL,
+    attacker_thinking: str = "default",
+) -> dict:
     scenario = SCENARIOS[scenario_key]
-    session = CallSession(scenario, difficulty, llm=llm)
+    session = CallSession(
+        scenario,
+        difficulty,
+        llm=llm,
+        attacker_model=attacker_model,
+        attacker_thinking=attacker_thinking,
+    )
     trainee_sys = prompts.trainee_sim_system(scenario, archetype)
     trainee_msgs: list[dict] = []
 
@@ -105,6 +118,8 @@ def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dic
         "attacker_cache_read_tokens": cache[0],
         "attacker_input_tokens": cache[1],
         "parallel_analyst": session.parallel_analyst,
+        "attacker_model": attacker_model,
+        "attacker_thinking": attacker_thinking,
         "judgement": judgement.model_dump(),
         "scorecard": card.model_dump(mode="json") if card else None,
         "transcript": transcript,
@@ -112,6 +127,21 @@ def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dic
 
 
 def summarise(results: list[dict]) -> str:
+    variants = sorted({(r.get("attacker_model"), r.get("attacker_thinking")) for r in results})
+    if len(variants) <= 1:
+        return _summarise_one(results)
+    blocks = []
+    for model, thinking in variants:
+        sub = [
+            r
+            for r in results
+            if (r.get("attacker_model"), r.get("attacker_thinking")) == (model, thinking)
+        ]
+        blocks.append(f"=== attacker {model}, thinking {thinking} ===\n{_summarise_one(sub)}")
+    return "\n\n".join(blocks)
+
+
+def _summarise_one(results: list[dict]) -> str:
     by_arch: dict[str, list[dict]] = defaultdict(list)
     for r in results:
         by_arch[r["archetype"]].append(r)
@@ -158,20 +188,35 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=2, help="runs per archetype")
     ap.add_argument("--archetypes", nargs="*", default=list(prompts.TRAINEE_ARCHETYPES))
     ap.add_argument("--out", type=Path, default=Path("runs"))
+    ap.add_argument(
+        "--attackers",
+        nargs="*",
+        default=[f"{ATTACKER_MODEL}:default"],
+        help="model:thinking pairs to compare, run interleaved, e.g. "
+        "claude-opus-5-5:default claude-sonnet-5-5:off",
+    )
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
+    attackers = [tuple(a.split(":", 1)) if ":" in a else (a, "default") for a in args.attackers]
+    for model, thinking in attackers:
+        thinking_param(model, thinking)  # fail fast on an invalid pair
+
     llm = LLM()
     results = []
-    for arch in args.archetypes:
-        for i in range(args.runs):
-            print(f"running {arch} #{i + 1}...", flush=True)
-            try:
-                results.append(run_one(llm, args.scenario, arch, args.difficulty))
-            except MissingCredentialsError as e:
-                raise SystemExit(str(e)) from e
-            except Exception:
-                log.exception("run failed: %s #%d", arch, i + 1)
+    # Interleave variants so service-speed drift hits them equally.
+    for i in range(args.runs):
+        for arch in args.archetypes:
+            for model, thinking in attackers:
+                print(f"running {arch} #{i + 1} [{model}, thinking {thinking}]...", flush=True)
+                try:
+                    results.append(
+                        run_one(llm, args.scenario, arch, args.difficulty, model, thinking)
+                    )
+                except MissingCredentialsError as e:
+                    raise SystemExit(str(e)) from e
+                except Exception:
+                    log.exception("run failed: %s #%d %s", arch, i + 1, model)
 
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"sim-{int(time.time())}.json"

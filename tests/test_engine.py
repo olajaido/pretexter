@@ -175,3 +175,37 @@ def test_attacker_may_repeat_number_the_agent_said():
     s.answer("Service desk")
     r = s.trainee_says("I'll call you back on 07700 900 418.")
     assert not r.guard_tripped
+
+
+def test_thinking_param_per_model():
+    import pytest
+
+    from pretexter.llm import thinking_param
+
+    assert thinking_param("claude-opus-5-5", "default") is None
+    assert thinking_param("claude-sonnet-5-5", "off") == {"type": "between_tools"}
+    assert thinking_param("claude-haiku-5-5", "off") == {"type": "disabled"}
+    with pytest.raises(ValueError):
+        thinking_param("claude-opus-5-5", "off")
+
+
+def test_session_passes_attacker_model_and_thinking():
+    seen = {}
+
+    class Spy(FakeLLM):
+        def stream_reply(self, **kw):
+            seen.update(model=kw.get("model"), thinking=kw.get("thinking"))
+            return super().stream_reply(**kw)
+
+    llm = Spy([[Move.NEUTRAL]], ["Look, I need this sorted now."])
+    s = CallSession(
+        FINANCE_DIRECTOR,
+        2,
+        llm=llm,
+        parallel_analyst=False,
+        attacker_model="claude-sonnet-5-5",
+        attacker_thinking="off",
+    )
+    s.answer("Service desk")
+    s.trainee_says("Hello?")
+    assert seen == {"model": "claude-sonnet-5-5", "thinking": {"type": "between_tools"}}
