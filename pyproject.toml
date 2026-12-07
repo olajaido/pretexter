@@ -11,10 +11,12 @@ dependencies = [
   "fastapi>=0.165,<1",
   "uvicorn[standard]>=0.56,<1",
   "python-multipart>=0.0.34,<0.1",
+  # outbound "call me" trigger
+  "twilio>=9.14,<10",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.1,<10", "ruff>=0.14", "httpx>=0.29,<1", "twilio>=9.14,<10"]
+dev = ["pytest>=9.1,<10", "ruff>=0.14", "httpx>=0.29,<1"]
 
 [tool.ruff]
 line-length = 100

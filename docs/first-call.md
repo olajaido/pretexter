@@ -42,3 +42,26 @@ both use the default en-GB voice.
 ## 6. Afterwards
 Stop both terminals (Ctrl-C). The tunnel URL dies with it, so calls to the number fail until
 you point it somewhere else. Send me the server log (it masks phone numbers).
+
+## From the UK: have Twilio ring you instead (outbound trigger)
+UK networks cannot dial US toll-free (877/888…) numbers, so call yourself from the server side.
+This is also the submission's outbound trigger.
+
+Once in the Twilio Console:
+1. Voice → Settings → **Geo permissions**: tick **United Kingdom** (and United States). Leave the
+   rest off.
+2. Account → API keys & tokens → **Create API key** (Standard). Copy the SID (SK…) and secret.
+   It can be revoked on its own, unlike the auth token.
+
+Terminal 3 (server and tunnel still running):
+```bash
+export TWILIO_ACCOUNT_SID=AC...
+export TWILIO_API_KEY_SID=SK...
+read -s TWILIO_API_KEY_SECRET && export TWILIO_API_KEY_SECRET
+export PRETEXTER_FROM_NUMBER=+1877...          # your Twilio number
+export PUBLIC_BASE_URL=https://<random>.trycloudflare.com
+export PRETEXTER_CALL_ALLOWLIST=+447...         # your mobile; comma-separate more
+python -m pretexter.call_me +447...             # rings your mobile; Mark speaks when you answer
+```
+Only allow-listed numbers are dialled, and calls stop after 10 minutes. Outbound to a UK
+mobile costs more per minute than inbound; check Twilio's UK rates.
