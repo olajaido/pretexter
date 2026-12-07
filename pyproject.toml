@@ -33,3 +33,6 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 include = ["pretexter*", "relay_core*"]
+
+[tool.setuptools.package-data]
+"pretexter.policies" = ["*.toml"]

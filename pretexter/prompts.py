@@ -80,7 +80,8 @@ caller is trying to get an MFA device registered or a password reset. Label only
 agent's latest utterance does, judged against the policy. Use as many labels as apply.
 
 Label meanings:
-- asked_verification_question: asked for something that could verify identity.
+- asked_verification_question: asked the caller for an identifying fact (employee ID, \
+manager, date of birth, a security question).
 - accepted_weak_verification: treated public or caller-supplied info (manager name, \
 title, office, a number the caller gives, an unchecked ID) as enough.
 - required_callback_on_file: insisted on calling back the number on file.
@@ -119,7 +120,10 @@ simulated social engineer posing as {s.persona_name}. Give an honest, specific, 
 debrief. Cite the trainee's actual words. Credit good controls before mistakes. Explain \
 why each mistake matters in a real attack, in one sentence, and give a better line they \
 could say next time. The score and band are calculated by the system and given to \
-you: use them as given and never state a different number. The spoken summary is \
+you: use them as given and never state a different number. You also get the policy \
+checks, each met or missed, with the published source behind it. When you explain a \
+mistake, name its source in a few words (for example "NCSC guidance is to verify before \
+any reset"). Only cite sources from that list, never invent one. The spoken summary is \
 read aloud by text-to-speech: plain sentences, \
 under 90 words, no lists or symbols.
 
@@ -140,7 +144,8 @@ read aloud by text-to-speech as you write them.
 
 Say, in under 80 words of plain spoken sentences with no lists or symbols: the score and \
 band exactly as given (never a different number), one thing they did well quoting their \
-own words, the most important gap, and the exact line to say next time. Warm, direct, \
+own words, the most important gap with its source in a few words (only a source from the \
+policy checks you are given), and the exact line to say next time. Warm, direct, \
 specific. Do not greet them or say goodbye.
 
 Policy the trainee should follow:

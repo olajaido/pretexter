@@ -4,6 +4,7 @@ The same engine will sit behind the Conversation Relay WebSocket handler; only t
 I/O changes (text tokens to Twilio instead of stdout).
 """
 
+import dataclasses
 import logging
 import os
 import re
@@ -26,7 +27,7 @@ from .llm import (
     thinking_param,
 )
 from .scenario import Scenario
-from .scoring import Score, score_call
+from .scoring import Score, checks_for_coach, score_call
 from .state import DIFFICULTIES, CallState, Move, Outcome, Stage, has_stop_phrase
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,8 @@ class Scorecard(BaseModel):
     score: int | None
     band: str | None
     score_breakdown: dict[str, int]
+    checks: list[dict] = []
+    policy: str | None = None
     notes: CoachNotes
 
 
@@ -207,7 +210,9 @@ class CallSession:
         )
         score_line = (
             f"Score {score.total}/100, band '{score.band}' ({score.spoken_label}). "
-            f"Breakdown: {score.breakdown}."
+            f"Breakdown: {score.breakdown}.\n\n"
+            f"Policy checks (policy {score.policy_id} {score.policy_version}):\n"
+            f"{checks_for_coach(score)}"
             if score
             else "This call is not scored."
         )
@@ -251,6 +256,8 @@ class CallSession:
             score=score.total if score else None,
             band=score.band if score else None,
             score_breakdown=score.breakdown if score else {},
+            checks=[dataclasses.asdict(c) for c in score.checks] if score else [],
+            policy=f"{score.policy_id}@{score.policy_version}" if score else None,
             notes=notes,
         )
 

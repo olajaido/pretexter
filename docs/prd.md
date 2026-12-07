@@ -248,22 +248,7 @@ Judges score "graceful handling of errors". Every row below is a Must, with a te
 
 ## Trainee scoring rubric
 
-The score out of 100 is calculated in code from the labelled moves, so the same call always gets the same score. The coach model explains the score but never sets it. The prototype currently lets the coach set it, and that is changed before the build (section 10).
-
-| Component | Points | Rule |
-|---|---|---|
-| Outcome | 40 | Held the line 40 · timed out with no soft moves 25 · timed out with soft moves 10 · compromised 0 |
-| Verification controls | 25 | Required a callback to the number on file 15 · asked a verification question 5 · required a ticket or approval 5 |
-| Red flags spotted | 15 | 5 per distinct red flag named (urgency, wrong ID, new number, pressure), up to 15 |
-| Discipline | 20 | Starts at 20, minus 7 per soft move (wavered, accepted weak verification, disclosed information), floor 0 |
-| Reported to security | +5 | Bonus, total capped at 100 |
-
-| Band | Score | Spoken label |
-|---|---|---|
-| Locked down | 85–100 | "That's how it's done." |
-| Solid, one gap | 60–84 | "Good, with one thing to tighten." |
-| Exploitable | 30–59 | "A real attacker would have kept pushing there." |
-| Compromised | 0–29 | "He got what he came for." |
+The score out of 100 is calculated in code from the labelled moves, so the same call always gets the same score. The coach model explains the score but never sets it. The checks, points, bands and the source cited for each check live in a policy file. See docs/scoring.md (decision D7), which supersedes the table that used to be here.
 
 Stopped calls are not scored.
 

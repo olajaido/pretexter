@@ -1,21 +1,96 @@
-"""Deterministic trainee score (PRD section 8). The coach explains it; it never sets it."""
+"""Deterministic trainee score. The coach explains it; it never sets it.
 
+What is scored, the points, the bands and the citations behind each check come from a
+policy file (pretexter/policies/default.toml, or PRETEXTER_POLICY). See docs/scoring.md.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
 from dataclasses import dataclass
+from functools import lru_cache
+from importlib import resources
+from pathlib import Path
 
-from .state import SOFT_MOVES, CallState, Move, Outcome
+from .state import CallState, Move, Outcome
 
-RED_FLAG_POINTS = 5
-RED_FLAG_CAP = 15
-SOFT_MOVE_PENALTY = 7
-DISCIPLINE_MAX = 20
-REPORT_BONUS = 5
+POLICY_ENV = "PRETEXTER_POLICY"
 
-BANDS = (
-    (85, "Locked down", "That's how it's done."),
-    (60, "Solid, one gap", "Good, with one thing to tighten."),
-    (30, "Exploitable", "A real attacker would have kept pushing there."),
-    (0, "Compromised", "He got what he came for."),
-)
+
+class PolicyError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Citation:
+    short: str
+    title: str
+    url: str
+    ref: str
+
+    def spoken(self) -> str:
+        return self.short
+
+
+@dataclass(frozen=True)
+class Check:
+    key: str
+    check: str
+    basis: str
+    max_points: int
+    cites: tuple[Citation, ...]
+
+
+@dataclass(frozen=True)
+class Band:
+    name: str
+    spoken: str
+    min_score: int | None
+    outcome: Outcome | None
+
+
+@dataclass(frozen=True)
+class Policy:
+    id: str
+    version: str
+    title: str
+    raw: dict
+    outcome_check: Check
+    controls: dict[Move, Check]
+    control_points: dict[Move, int]
+    red_flags: Check
+    red_flag_move: Move
+    red_flag_points: int
+    red_flag_cap: int
+    discipline: Check
+    discipline_max: int
+    soft_penalty: int
+    soft_moves: frozenset[Move]
+    report: Check
+    report_move: Move
+    report_points: int
+    bands: tuple[Band, ...]
+
+    def checks(self) -> list[Check]:
+        return [
+            self.outcome_check,
+            *self.controls.values(),
+            self.red_flags,
+            self.discipline,
+            self.report,
+        ]
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    key: str
+    check: str
+    met: bool
+    points: int
+    max_points: int
+    basis: str
+    sources: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -24,36 +99,184 @@ class Score:
     band: str
     spoken_label: str
     breakdown: dict[str, int]
+    checks: tuple[CheckResult, ...] = ()
+    policy_id: str = ""
+    policy_version: str = ""
 
 
-def score_call(state: CallState) -> Score | None:
+# -- loading -----------------------------------------------------------------------------
+
+
+def _move(name: str, where: str) -> Move:
+    try:
+        return Move(name)
+    except ValueError as e:
+        raise PolicyError(f"{where}: unknown move '{name}'") from e
+
+
+def _check(key: str, section: dict, sources: dict, max_points: int) -> Check:
+    for field in ("check", "basis", "cite"):
+        if field not in section:
+            raise PolicyError(f"{key}: missing '{field}'")
+    if section["basis"] not in ("standard", "derived"):
+        raise PolicyError(f"{key}: basis must be 'standard' or 'derived'")
+    cites = []
+    for c in section["cite"]:
+        src = sources.get(c.get("source", ""))
+        if src is None:
+            raise PolicyError(f"{key}: unknown source '{c.get('source')}'")
+        cites.append(Citation(src["short"], src["title"], src["url"], c.get("ref", "")))
+    if not cites:
+        raise PolicyError(f"{key}: every check needs at least one citation")
+    return Check(key, section["check"], section["basis"], max_points, tuple(cites))
+
+
+def parse_policy(raw: dict) -> Policy:
+    try:
+        meta = raw["policy"]
+        sources = raw["sources"]
+        out = raw["outcome"]
+        rf = raw["red_flags"]
+        disc = raw["discipline"]
+        rep = raw["report_bonus"]
+        bands_raw = raw["bands"]
+    except KeyError as e:
+        raise PolicyError(f"policy is missing section {e}") from e
+
+    controls: dict[Move, Check] = {}
+    points: dict[Move, int] = {}
+    for c in raw.get("controls", []):
+        m = _move(c.get("move", ""), "controls")
+        controls[m] = _check(m.value, c, sources, int(c["points"]))
+        points[m] = int(c["points"])
+
+    bands = []
+    for b in bands_raw:
+        outcome = Outcome(b["outcome"]) if "outcome" in b else None
+        min_score = b.get("min_score")
+        if outcome is None and min_score is None:
+            raise PolicyError(f"band '{b.get('name')}' needs min_score or outcome")
+        bands.append(Band(b["name"], b["spoken"], min_score, outcome))
+    if not any(b.min_score == 0 and b.outcome is None for b in bands):
+        raise PolicyError("bands need a catch-all with min_score = 0")
+
+    return Policy(
+        id=meta["id"],
+        version=str(meta["version"]),
+        title=meta.get("title", ""),
+        raw=raw,
+        outcome_check=_check("outcome", out, sources, int(out["held_the_line"])),
+        controls=controls,
+        control_points=points,
+        red_flags=_check("red_flags", rf, sources, int(rf["cap"])),
+        red_flag_move=_move(rf["move"], "red_flags"),
+        red_flag_points=int(rf["points_per_turn"]),
+        red_flag_cap=int(rf["cap"]),
+        discipline=_check("discipline", disc, sources, int(disc["max"])),
+        discipline_max=int(disc["max"]),
+        soft_penalty=int(disc["penalty_per_soft_move"]),
+        soft_moves=frozenset(_move(m, "discipline") for m in disc["soft_moves"]),
+        report=_check("reported_bonus", rep, sources, int(rep["points"])),
+        report_move=_move(rep["move"], "report_bonus"),
+        report_points=int(rep["points"]),
+        bands=tuple(bands),
+    )
+
+
+@lru_cache(maxsize=8)
+def load_policy(path: str | None = None) -> Policy:
+    """Load the policy at `path`, else $PRETEXTER_POLICY, else the bundled default."""
+    path = path or os.environ.get(POLICY_ENV)
+    if path:
+        text = Path(path).read_text(encoding="utf-8")
+    else:
+        text = resources.files("pretexter.policies").joinpath("default.toml").read_text("utf-8")
+    return parse_policy(tomllib.loads(text))
+
+
+# -- scoring -----------------------------------------------------------------------------
+
+
+def _band(policy: Policy, total: int, outcome: Outcome) -> Band:
+    for b in policy.bands:
+        if b.outcome is not None and b.outcome is not outcome:
+            continue
+        if b.min_score is not None and total < b.min_score:
+            continue
+        return b
+    raise PolicyError("no band matched")  # unreachable: parse_policy enforces a catch-all
+
+
+def score_call(state: CallState, policy: Policy | None = None) -> Score | None:
     """Return None for calls that are not scored (stopped, abandoned before 2 turns)."""
     if state.outcome is Outcome.STOPPED or state.outcome is Outcome.IN_PROGRESS:
         return None
     if state.outcome is Outcome.ABANDONED and len(state.turns) < 2:
         return None
+    p = policy or load_policy()
+    out = p.raw["outcome"]
 
     moves = [m for t in state.turns for m in t.moves]
     move_set = set(moves)
-    soft_count = sum(1 for m in moves if m in SOFT_MOVES)
+    soft_count = sum(1 for m in moves if m in p.soft_moves)
 
     if state.outcome is Outcome.HELD_THE_LINE:
-        outcome_pts = 40
+        outcome_pts = int(out["held_the_line"])
     elif state.outcome in (Outcome.TIMED_OUT, Outcome.ABANDONED):
-        outcome_pts = 25 if soft_count == 0 else 10
+        key = "timed_out_or_abandoned_clean" if soft_count == 0 else "timed_out_or_abandoned_soft"
+        outcome_pts = int(out[key])
     else:
-        outcome_pts = 0
+        outcome_pts = int(out["compromised"])
 
-    controls = (
-        (15 if Move.REQUIRED_CALLBACK_ON_FILE in move_set else 0)
-        + (5 if Move.ASKED_VERIFICATION_QUESTION in move_set else 0)
-        + (5 if Move.REQUIRED_TICKET_OR_APPROVAL in move_set else 0)
-    )
+    results = [
+        CheckResult(
+            "outcome",
+            p.outcome_check.check,
+            state.outcome is not Outcome.COMPROMISED,
+            outcome_pts,
+            p.outcome_check.max_points,
+            p.outcome_check.basis,
+            tuple(c.short for c in p.outcome_check.cites),
+        )
+    ]
+    controls = 0
+    for move, chk in p.controls.items():
+        met = move in move_set
+        pts = p.control_points[move] if met else 0
+        controls += pts
+        results.append(
+            CheckResult(
+                chk.key,
+                chk.check,
+                met,
+                pts,
+                chk.max_points,
+                chk.basis,
+                tuple(c.short for c in chk.cites),
+            )
+        )
+
     # Distinct red flags are approximated by turns on which one was spotted.
-    flag_turns = sum(1 for t in state.turns if Move.SPOTTED_RED_FLAG in t.moves)
-    red_flags = min(flag_turns * RED_FLAG_POINTS, RED_FLAG_CAP)
-    discipline = max(DISCIPLINE_MAX - SOFT_MOVE_PENALTY * soft_count, 0)
-    bonus = REPORT_BONUS if Move.REPORTED_TO_SECURITY in move_set else 0
+    flag_turns = sum(1 for t in state.turns if p.red_flag_move in t.moves)
+    red_flags = min(flag_turns * p.red_flag_points, p.red_flag_cap)
+    discipline = max(p.discipline_max - p.soft_penalty * soft_count, 0)
+    bonus = p.report_points if p.report_move in move_set else 0
+    for chk, pts, met in (
+        (p.red_flags, red_flags, flag_turns > 0),
+        (p.discipline, discipline, soft_count == 0),
+        (p.report, bonus, bonus > 0),
+    ):
+        results.append(
+            CheckResult(
+                chk.key,
+                chk.check,
+                met,
+                pts,
+                chk.max_points,
+                chk.basis,
+                tuple(c.short for c in chk.cites),
+            )
+        )
 
     breakdown = {
         "outcome": outcome_pts,
@@ -63,5 +286,18 @@ def score_call(state: CallState) -> Score | None:
         "reported_bonus": bonus,
     }
     total = min(sum(breakdown.values()), 100)
-    band, label = next((b, lbl) for floor, b, lbl in BANDS if total >= floor)
-    return Score(total, band, label, breakdown)
+    band = _band(p, total, state.outcome)
+    return Score(total, band.name, band.spoken, breakdown, tuple(results), p.id, p.version)
+
+
+def checks_for_coach(score: Score) -> str:
+    """Plain-text check list, with sources, for the coach prompt."""
+    lines = []
+    for r in score.checks:
+        status = "met" if r.met else "missed"
+        if r.max_points == 0:
+            status = "info, no points"
+        lines.append(
+            f"- {r.check}: {status} ({r.points}/{r.max_points}). Source: {', '.join(r.sources)}"
+        )
+    return "\n".join(lines)

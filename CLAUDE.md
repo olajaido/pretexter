@@ -18,7 +18,9 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
   range), `.example` domains. `guard.py` blocks real organisation names (S1). Keep it that way.
 - History is append-only: never edit or drop past assistant turns (thinking blocks are replayed).
   Steer the attacker with mid-conversation system notes, not by rewriting history.
-- The score is computed in code (`scoring.py`). The coach explains it and never sets it.
+- The score is computed in code (`scoring.py`) from a cited policy file
+  (`pretexter/policies/default.toml`, see docs/scoring.md). The coach explains it and never sets
+  it. Every check must cite a published source; points and bands are org policy.
 
 ## Decisions (full log: docs/decisions.md)
 - Mark (attacker) runs on `claude-sonnet-5-5` with thinking off, for latency (A1c). Everything

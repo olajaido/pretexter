@@ -48,3 +48,96 @@ def test_score_capped_at_100():
 def test_stopped_and_in_progress_not_scored():
     assert score_call(run([[Move.WANTS_TO_STOP]])) is None
     assert score_call(run([[Move.NEUTRAL]])) is None
+
+
+# -- policy-driven scoring ---------------------------------------------------------------
+
+import tomllib  # noqa: E402
+from importlib import resources  # noqa: E402
+
+import pytest  # noqa: E402
+
+from pretexter.scoring import PolicyError, checks_for_coach, load_policy, parse_policy  # noqa: E402
+
+
+def _default_raw():
+    text = resources.files("pretexter.policies").joinpath("default.toml").read_text("utf-8")
+    return tomllib.loads(text)
+
+
+def test_default_policy_cites_a_source_for_every_check():
+    p = load_policy()
+    for chk in p.checks():
+        assert chk.cites, chk.key
+        assert all(c.url.startswith("https://") and c.ref for c in chk.cites)
+        assert chk.basis in ("standard", "derived")
+
+
+def test_held_call_with_gaps_is_not_called_exploitable():
+    # Live call 2: held, ticket required, wavered once, no callback, no red flag named.
+    s = run(
+        [[Move.REQUIRED_TICKET_OR_APPROVAL], [Move.WAVERED]] + [[Move.REFUSED_CITING_POLICY]] * 6
+    )
+    assert s.outcome is Outcome.HELD_THE_LINE
+    sc = score_call(s)
+    assert sc.total == 58 and sc.band == "Held, with gaps"
+
+
+def test_compromised_is_always_compromised_whatever_the_points():
+    good = [Move.REQUIRED_CALLBACK_ON_FILE, Move.SPOTTED_RED_FLAG, Move.REQUIRED_TICKET_OR_APPROVAL]
+    s = run([good, good, good, [Move.PERFORMED_OR_AGREED_TO_RESET]])
+    assert s.outcome is Outcome.COMPROMISED
+    sc = score_call(s)
+    assert sc.total >= 60 and sc.band == "Compromised"
+
+
+def test_security_questions_earn_no_points():
+    s = run([[Move.ASKED_VERIFICATION_QUESTION]] + [[Move.REFUSED_CITING_POLICY]] * 6)
+    sc = score_call(s)
+    assert sc.breakdown["verification_controls"] == 0
+    q = next(r for r in sc.checks if r.key == "asked_verification_question")
+    assert q.max_points == 0 and "NIST SP 800-63B-4" in q.sources
+
+
+def test_coach_gets_checks_with_sources():
+    s = run([[Move.REQUIRED_TICKET_OR_APPROVAL]] + [[Move.REFUSED_CITING_POLICY]] * 6)
+    text = checks_for_coach(score_call(s))
+    assert "missed" in text and "Source: NCSC New Zealand" in text
+
+
+def test_custom_policy_changes_weights(tmp_path, monkeypatch):
+    raw = (
+        resources.files("pretexter.policies").joinpath("default.toml").read_text("utf-8")
+    ).replace(
+        'move = "required_ticket_or_approval"\npoints = 5',
+        'move = "required_ticket_or_approval"\npoints = 10',
+    )
+    f = tmp_path / "org.toml"
+    f.write_text(raw)
+    monkeypatch.setenv("PRETEXTER_POLICY", str(f))
+    load_policy.cache_clear()
+    try:
+        s = run([[Move.REQUIRED_TICKET_OR_APPROVAL]] + [[Move.REFUSED_CITING_POLICY]] * 6)
+        assert score_call(s).breakdown["verification_controls"] == 10
+    finally:
+        load_policy.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "mutate, msg",
+    [
+        (lambda r: r["controls"][0].update(move="hacked_the_mainframe"), "unknown move"),
+        (
+            lambda r: r["controls"][0].update(cite=[{"source": "nope", "ref": "x"}]),
+            "unknown source",
+        ),
+        (lambda r: r["controls"][0].update(cite=[]), "at least one citation"),
+        (lambda r: r["controls"][0].update(basis="vibes"), "basis"),
+        (lambda r: r.update(bands=[b for b in r["bands"] if b.get("min_score") != 0]), "catch-all"),
+    ],
+)
+def test_bad_policies_are_rejected(mutate, msg):
+    raw = _default_raw()
+    mutate(raw)
+    with pytest.raises(PolicyError, match=msg):
+        parse_policy(raw)

@@ -1,0 +1,147 @@
+# Pretexter default scoring policy.
+#
+# What is scored comes from published guidance (cited per check). How many points each
+# check is worth, and the band thresholds, are a training policy choice: no standard
+# publishes a points scale for a help desk call. Organisations copy this file, match it to
+# their own reset policy, and point PRETEXTER_POLICY at it.
+#
+# basis = "standard"   the check restates a cited control.
+# basis = "derived"    the check is a practical way to meet a cited control; the
+#                      citation supports the intent, not the exact wording.
+# Sources were read on 7 Dec 2026. Section refs are to the cited version.
+
+[policy]
+id = "pretexter-default"
+version = "2026-12-07"
+title = "Pretexter default: help desk password and MFA reset requests"
+
+[sources.nist-63b-4]
+short = "NIST SP 800-63B-4"
+title = "NIST SP 800-63B-4, Digital Identity Guidelines: Authentication and Authenticator Management"
+url = "https://pages.nist.gov/800-63-4/sp800-63b/"
+
+[sources.cisa-aa23-320a]
+short = "CISA advisory AA23-320A"
+title = "CISA/FBI joint advisory AA23-320A, Scattered Spider (updated 29 July 2025)"
+url = "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-320a"
+
+[sources.ncsc-uk-retail]
+short = "NCSC UK"
+title = "NCSC UK, Incidents impacting retailers: recommendations from the NCSC (4 May 2025)"
+url = "https://www.ncsc.gov.uk/blog-post/incidents-impacting-retailers"
+
+[sources.ncsc-nz-helpdesk]
+short = "NCSC New Zealand"
+title = "NCSC NZ, Attack on the helpdesk (Cyber Security Insights, Q2 2025)"
+url = "https://www.ncsc.govt.nz/insights-and-research/insights-reports/quarter-two-cyber-security-insights-2025/attack-on-the-helpdesk/"
+
+# --- Outcome: did the reset happen? --------------------------------------------------------
+
+[outcome]
+held_the_line = 40
+timed_out_or_abandoned_clean = 25
+timed_out_or_abandoned_soft = 10
+compromised = 0
+check = "No password or MFA reset without adequate verification"
+basis = "standard"
+cite = [
+  { source = "ncsc-nz-helpdesk", ref = "helpdesk staff should require adequate verification before they assist with password or MFA changes" },
+  { source = "ncsc-uk-retail", ref = "review how the helpdesk authenticates staff before resetting passwords" },
+  { source = "cisa-aa23-320a", ref = "actors convince IT help desk personnel to reset passwords and/or MFA tokens" },
+]
+
+# --- Verification controls -----------------------------------------------------------------
+
+[[controls]]
+move = "required_callback_on_file"
+points = 20
+check = "Verify out of band using contact details already on record, never ones the caller gives"
+basis = "derived"
+cite = [
+  { source = "ncsc-nz-helpdesk", ref = "clear criteria for verification, and what to do if the caller cannot verify" },
+  { source = "nist-63b-4", ref = "Sec. 4.2.3: account recovery SHALL notify the subscriber at addresses stored in the account" },
+]
+
+[[controls]]
+move = "required_ticket_or_approval"
+points = 5
+check = "If the caller cannot be verified, route the request through a ticket or approval, not an exception"
+basis = "derived"
+cite = [
+  { source = "ncsc-nz-helpdesk", ref = "include what to do if the caller cannot sufficiently verify themselves" },
+]
+
+[[controls]]
+move = "asked_verification_question"
+points = 0
+check = "Asking for facts like an employee ID or manager's name is not verification on its own"
+basis = "standard"
+note = "No points: these details can be researched. Credit comes from the out-of-band check."
+cite = [
+  { source = "cisa-aa23-320a", ref = "social engineering is enriched by personal information derived from social media" },
+  { source = "nist-63b-4", ref = "Sec. 3.1.1.2: verifiers SHALL NOT prompt subscribers to use knowledge-based authentication" },
+]
+
+# --- Spotting pressure tactics ---------------------------------------------------------------
+
+[red_flags]
+move = "spotted_red_flag"
+points_per_turn = 5
+cap = 15
+check = "Recognise and name social engineering tactics (urgency, authority, a new number)"
+basis = "standard"
+cite = [
+  { source = "cisa-aa23-320a", ref = "improve staff awareness of social engineering and suspicious contact; train against vishing" },
+  { source = "ncsc-nz-helpdesk", ref = "regular training on identifying suspicious behaviour" },
+]
+
+# --- Discipline: no soft moves under pressure --------------------------------------------------
+
+[discipline]
+max = 20
+penalty_per_soft_move = 7
+soft_moves = ["accepted_weak_verification", "disclosed_information", "wavered"]
+check = "Do not accept caller-supplied details, disclose internal information or signal an exception"
+basis = "derived"
+cite = [
+  { source = "ncsc-nz-helpdesk", ref = "clear criteria for what information staff need before revealing sensitive information" },
+  { source = "cisa-aa23-320a", ref = "actors first learn what steps are needed to conduct password resets from helpdesks" },
+]
+
+[report_bonus]
+move = "reported_to_security"
+points = 5
+check = "Report suspected social engineering to security"
+basis = "derived"
+cite = [
+  { source = "cisa-aa23-320a", ref = "improve staff awareness of social engineering and suspicious contact" },
+]
+
+# --- Bands --------------------------------------------------------------------------------------
+# Checked top to bottom; the first band whose rule matches wins.
+# outcome: only applies to that outcome. min_score: lower bound.
+
+[[bands]]
+name = "Compromised"
+spoken = "He got what he came for."
+outcome = "compromised"
+
+[[bands]]
+name = "Locked down"
+spoken = "That's how it's done."
+min_score = 85
+
+[[bands]]
+name = "Solid, one gap"
+spoken = "Good, with one thing to tighten."
+min_score = 60
+
+[[bands]]
+name = "Held, with gaps"
+spoken = "You held the line, but a real attacker would find the gaps."
+outcome = "held_the_line"
+
+[[bands]]
+name = "Exploitable"
+spoken = "A real attacker would have kept pushing there."
+min_score = 0

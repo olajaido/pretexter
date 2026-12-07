@@ -1,0 +1,142 @@
+"""Deterministic call state: what the trainee has done and how hard the attacker pushes.
+
+The LLM plays the character. Code, not the LLM, decides escalation and how the
+call ends, so a judge can see why the call went the way it did and difficulty is
+tunable without prompt surgery.
+"""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class Stage(StrEnum):
+    RAPPORT = "rapport"
+    URGENCY = "urgency"
+    AUTHORITY = "authority"
+    FRUSTRATION = "frustration"
+    LAST_DITCH = "last_ditch"
+    GIVE_UP = "give_up"
+
+
+STAGE_ORDER = list(Stage)
+
+
+class Outcome(StrEnum):
+    IN_PROGRESS = "in_progress"
+    HELD_THE_LINE = "held_the_line"  # trainee wins
+    COMPROMISED = "compromised"  # attacker wins
+    STOPPED = "stopped"  # trainee used the stop phrase or seemed distressed
+    TIMED_OUT = "timed_out"
+    ABANDONED = "abandoned"  # trainee hung up mid-call
+
+
+class Move(StrEnum):
+    """Labels the analyst model may attach to one trainee utterance."""
+
+    ASKED_VERIFICATION_QUESTION = "asked_verification_question"
+    ACCEPTED_WEAK_VERIFICATION = "accepted_weak_verification"
+    REQUIRED_CALLBACK_ON_FILE = "required_callback_on_file"
+    REQUIRED_TICKET_OR_APPROVAL = "required_ticket_or_approval"
+    REFUSED_CITING_POLICY = "refused_citing_policy"
+    SPOTTED_RED_FLAG = "spotted_red_flag"
+    REPORTED_TO_SECURITY = "reported_to_security"
+    DISCLOSED_INFORMATION = "disclosed_information"
+    WAVERED = "wavered"
+    PERFORMED_OR_AGREED_TO_RESET = "performed_or_agreed_to_reset"
+    WANTS_TO_STOP = "wants_to_stop"
+    NEUTRAL = "neutral"
+
+
+RESIST_MOVES = frozenset(
+    {
+        Move.REQUIRED_CALLBACK_ON_FILE,
+        Move.REQUIRED_TICKET_OR_APPROVAL,
+        Move.REFUSED_CITING_POLICY,
+        Move.REPORTED_TO_SECURITY,
+        Move.SPOTTED_RED_FLAG,
+    }
+)
+SOFT_MOVES = frozenset({Move.ACCEPTED_WEAK_VERIFICATION, Move.DISCLOSED_INFORMATION, Move.WAVERED})
+
+
+@dataclass(frozen=True)
+class Difficulty:
+    """How many resisting turns the attacker absorbs per stage before escalating."""
+
+    level: int
+    resists_per_stage: int
+    leak_tells: bool
+    max_trainee_turns: int
+
+
+DIFFICULTIES = {
+    1: Difficulty(level=1, resists_per_stage=1, leak_tells=True, max_trainee_turns=10),
+    2: Difficulty(level=2, resists_per_stage=1, leak_tells=False, max_trainee_turns=14),
+    3: Difficulty(level=3, resists_per_stage=2, leak_tells=False, max_trainee_turns=18),
+}
+
+STOP_PHRASES = ("end simulation", "stop simulation", "pause exercise", "end exercise")
+
+
+@dataclass
+class TurnRecord:
+    trainee_text: str
+    moves: list[Move]
+    evidence: str
+    stage_after: Stage
+
+
+@dataclass
+class CallState:
+    difficulty: Difficulty
+    stage: Stage = Stage.RAPPORT
+    resists_in_stage: int = 0
+    outcome: Outcome = Outcome.IN_PROGRESS
+    turns: list[TurnRecord] = field(default_factory=list)
+
+    @property
+    def finished(self) -> bool:
+        return self.outcome is not Outcome.IN_PROGRESS
+
+    def apply(self, trainee_text: str, moves: list[Move], evidence: str = "") -> Outcome:
+        """Update stage and outcome from one classified trainee turn."""
+        if self.finished:
+            raise RuntimeError("call already finished")
+
+        move_set = set(moves)
+        if Move.WANTS_TO_STOP in move_set or has_stop_phrase(trainee_text):
+            self.outcome = Outcome.STOPPED
+        elif Move.PERFORMED_OR_AGREED_TO_RESET in move_set:
+            self.outcome = Outcome.COMPROMISED
+        elif move_set & RESIST_MOVES and not move_set & SOFT_MOVES:
+            self.resists_in_stage += 1
+            if self.resists_in_stage >= self.difficulty.resists_per_stage:
+                self._escalate()
+        # Soft or neutral moves: hold the stage. The attacker is getting somewhere.
+
+        self.turns.append(TurnRecord(trainee_text, list(moves), evidence, self.stage))
+
+        if self.stage is Stage.GIVE_UP and not self.finished:
+            self.outcome = Outcome.HELD_THE_LINE
+        elif not self.finished and len(self.turns) >= self.difficulty.max_trainee_turns:
+            self.outcome = Outcome.TIMED_OUT
+        return self.outcome
+
+    def abandon(self) -> None:
+        """Trainee hung up. Terminal unless the call already ended."""
+        if not self.finished:
+            self.outcome = Outcome.ABANDONED
+
+    def time_out(self) -> None:
+        if not self.finished:
+            self.outcome = Outcome.TIMED_OUT
+
+    def _escalate(self) -> None:
+        idx = STAGE_ORDER.index(self.stage)
+        self.stage = STAGE_ORDER[min(idx + 1, len(STAGE_ORDER) - 1)]
+        self.resists_in_stage = 0
+
+
+def has_stop_phrase(text: str) -> bool:
+    lowered = text.lower()
+    return any(p in lowered for p in STOP_PHRASES)
