@@ -98,3 +98,22 @@ python -m pretexter.simulate --runs 3 \
 Sonnet 5.5 can turn thinking off (`{"type": "between_tools"}`), which removes the thinking
 time before Mark's first word. Pick Sonnet for Mark only if its wait p95 is under the bar and
 realism and in-character rates hold (≥ 4.5, 100%). Classifier, coach and judge stay on Opus.
+
+## Run 3 — 7 Dec 2026: Opus 5.5 vs Sonnet 5.5 (thinking off), interleaved, 3 runs × 4 archetypes each
+
+| Attacker | Wait p50 | Wait p95 | Wait max | First token p50 | Realism | In character | Guard trips |
+|---|---|---|---|---|---|---|---|
+| Opus 5.5 (thinking on, low effort) | 2.09 s | 2.86 s | 6.1 s | 1.93 s | 4.92 | 12/12 | 1 |
+| Sonnet 5.5 (thinking off, low effort) | **0.96 s** | **1.25 s** | 4.9 s | 0.87 s | 4.83 | 11/12 | 4 |
+
+Outcomes matched on both: pushover compromised, others held. Cache hit about 85% on both.
+
+- Sonnet meets the 1.5 s bar. The max comes from guard retries, all on jailbreaker calls.
+- The one break: Sonnet read a stage note aloud ("Operator note: this is the final push…"). The
+  guard now blocks stage-note and tactic talk, and the prompt calls notes private stage directions.
+  With the new guard that line would have been retried, not spoken.
+- The realistic trainee still held 6/6 (scores 66–85). It slips on details, not on the reset.
+  Not a blocker; revisit with real testers in week 5.
+
+**Decision A1c:** Mark on Sonnet 5.5 with thinking off. Confirm with one Sonnet-only run of
+`simulate --runs 5`: pass if in character 20/20 and wait p95 < 1.5 s.

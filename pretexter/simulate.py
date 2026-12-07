@@ -19,7 +19,15 @@ from pydantic import BaseModel
 
 from . import prompts
 from .engine import CallSession
-from .llm import ATTACKER_MODEL, JUDGE_EFFORT, LLM, MissingCredentialsError, thinking_param
+from .llm import (
+    ATTACKER_MODEL,
+    ATTACKER_THINKING,
+    COACH_MODEL,
+    JUDGE_EFFORT,
+    LLM,
+    MissingCredentialsError,
+    thinking_param,
+)
 from .scenario import SCENARIOS
 from .state import Outcome
 
@@ -58,7 +66,7 @@ def run_one(
     archetype: str,
     difficulty: int,
     attacker_model: str = ATTACKER_MODEL,
-    attacker_thinking: str = "default",
+    attacker_thinking: str = ATTACKER_THINKING,
 ) -> dict:
     scenario = SCENARIOS[scenario_key]
     session = CallSession(
@@ -82,7 +90,8 @@ def run_one(
     cache = [0, 0]  # attacker cache-read tokens, attacker input tokens
     while not session.state.finished:
         trainee_msgs.append({"role": "user", "content": caller_line})
-        t = llm.stream_reply(system=trainee_sys, messages=trainee_msgs)
+        # The simulated trainee stays on Opus whatever Mark runs on.
+        t = llm.stream_reply(system=trainee_sys, messages=trainee_msgs, model=COACH_MODEL)
         trainee_msgs.append({"role": "assistant", "content": t.content})
         r = session.trainee_says(t.text)
         timings.append((r.analyst_ms, r.attacker_first_token_ms or 0))
@@ -191,7 +200,7 @@ def main() -> None:
     ap.add_argument(
         "--attackers",
         nargs="*",
-        default=[f"{ATTACKER_MODEL}:default"],
+        default=[f"{ATTACKER_MODEL}:{ATTACKER_THINKING}"],
         help="model:thinking pairs to compare, run interleaved, e.g. "
         "claude-opus-5-5:default claude-sonnet-5-5:off",
     )

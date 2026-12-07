@@ -21,8 +21,8 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
 - The score is computed in code (`scoring.py`). The coach explains it and never sets it.
 
 ## Decisions (full log: docs/decisions.md)
-- Model `claude-opus-5-5` for every call. Effort low on live turns (attacker, classifier),
-  high for coach and sim judge.
+- Mark (attacker) runs on `claude-sonnet-5-5` with thinking off, for latency (A1c). Everything
+  else uses `claude-opus-5-5`: classifier at low effort, coach and sim judge at high.
 - Voice: Twilio Conversation Relay over WebSocket, unless a one-day Agent Connect spike shows it
   supports mid-call voice switching and interrupt events.
 - AWS us-east-1. ECS Fargate in private subnets behind an ALB; CloudFront default domain with WAF;

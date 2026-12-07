@@ -57,7 +57,8 @@ Say `end simulation` at any time to stop a call. In the CLI, `/silence` simulate
 
 | Variable | Default | Notes |
 |---|---|---|
-| `PRETEXTER_ATTACKER_MODEL` | `claude-opus-5-5` | Try `claude-sonnet-5-5` or `claude-haiku-5-5` and compare first-token latency and in-character rate |
+| `PRETEXTER_ATTACKER_MODEL` | `claude-sonnet-5-5` | Mark's model (decision A1c). Compare others with `simulate --attackers` |
+| `PRETEXTER_ATTACKER_THINKING` | `off` | `off` or `default`. Opus 5.5 cannot turn thinking off, so use `default` with it |
 | `PRETEXTER_ANALYST_MODEL` | `claude-opus-5-5` | Per-turn move classifier; the main latency cost |
 | `PRETEXTER_COACH_MODEL` | `claude-opus-5-5` | Debrief, once per call |
 | `PRETEXTER_*_EFFORT` | `low` / `low` / `high` / `high` | Attacker / analyst (live turns) / coach / sim judge |

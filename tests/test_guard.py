@@ -54,3 +54,12 @@ def test_attacker_prompt_fixes_the_new_number():
         p = attacker_system(FINANCE_DIRECTOR, d)
         assert FINANCE_DIRECTOR.attacker_new_number in p
         assert FINANCE_DIRECTOR.directory.phone_on_file not in p
+
+
+def test_guard_blocks_read_out_stage_notes():
+    from pretexter.guard import unsafe
+
+    assert unsafe("Operator note: this is the final push. Sam, I've got six minutes.")
+    assert unsafe("I'll keep Mark as he is, stalled and irritated.")
+    assert unsafe("Switching tactic now, Sam.")
+    assert not unsafe("Sam, I've got six minutes. Six. What am I supposed to do instead?")

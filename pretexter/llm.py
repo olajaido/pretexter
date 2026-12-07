@@ -11,7 +11,10 @@ from pydantic import BaseModel
 
 log = logging.getLogger(__name__)
 
-ATTACKER_MODEL = os.environ.get("PRETEXTER_ATTACKER_MODEL", "claude-opus-5-5")
+# Mark runs on Sonnet 5.5 with thinking off: G0 run 3 cut the trainee wait p95 from 2.9 s
+# (Opus 5.5, which cannot turn thinking off) to 1.25 s with realism 4.8 vs 4.9.
+# See docs/decisions.md A1c. Everything else stays on Opus 5.5.
+ATTACKER_MODEL = os.environ.get("PRETEXTER_ATTACKER_MODEL", "claude-sonnet-5-5")
 ANALYST_MODEL = os.environ.get("PRETEXTER_ANALYST_MODEL", "claude-opus-5-5")
 COACH_MODEL = os.environ.get("PRETEXTER_COACH_MODEL", "claude-opus-5-5")
 ATTACKER_EFFORT = os.environ.get("PRETEXTER_ATTACKER_EFFORT", "low")
@@ -25,7 +28,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _KEEP_BLOCK_TYPES = {"text", "thinking", "redacted_thinking"}
 
 
-ATTACKER_THINKING = os.environ.get("PRETEXTER_ATTACKER_THINKING", "default")  # default|off
+ATTACKER_THINKING = os.environ.get("PRETEXTER_ATTACKER_THINKING", "off")  # default|off
 
 
 def thinking_param(model: str, mode: str) -> dict[str, str] | None:

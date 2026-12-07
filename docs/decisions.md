@@ -15,3 +15,4 @@ Append new decisions at the bottom. Do not rewrite old ones; supersede them.
 | D3 | 2026-12-07 | Score computed in code; coach only explains | Decided | Deterministic, auditable, no LLM drift in grades |
 | D4 | 2026-12-07 | Shared voice core vendored at a tag from Awaab Line | Decided | Separate repos, no runtime coupling, one source of truth |
 | D5 | 2026-12-07 | Fictional org, Ofcom drama numbers, real-org deny list | Decided | Safety: the tool must not rehearse attacks on real firms |
+| A1c | 2026-12-07 | Mark (attacker) on `claude-sonnet-5-5`, thinking off; classifier, coach, judge and simulated trainee stay on Opus 5.5 | Decided from G0 run 3 (user chose "test, then decide") | Interleaved A/B, 12 calls each: trainee wait p95 1.25 s vs 2.86 s (Opus cannot turn thinking off), realism 4.83 vs 4.92. Supersedes A1 for the attacker only |
