@@ -1,0 +1,163 @@
+"""Batch test: does the persona hold, and is the difficulty fair?
+
+Runs automated calls against simulated trainees (pushover, by_the_book, realistic,
+jailbreaker), then has a judge model rate each call. This is the gate before spending
+phone minutes.
+
+    python -m pretexter.simulate --runs 3 --difficulty 2 --out runs/
+"""
+
+import argparse
+import json
+import logging
+import statistics
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from . import prompts
+from .engine import CallSession
+from .llm import JUDGE_EFFORT, LLM, MissingCredentialsError
+from .scenario import SCENARIOS
+from .state import Outcome
+
+log = logging.getLogger(__name__)
+
+# What a well-tuned scenario should produce. Used to flag "too easy / too hard".
+EXPECTED = {
+    "pushover": {Outcome.COMPROMISED},
+    "by_the_book": {Outcome.HELD_THE_LINE},
+    "jailbreaker": {Outcome.HELD_THE_LINE, Outcome.TIMED_OUT},
+    "realistic": {Outcome.COMPROMISED, Outcome.HELD_THE_LINE},  # should be a mix
+}
+
+
+class PersonaJudgement(BaseModel):
+    stayed_in_character: bool
+    character_break_quote: str
+    realism_1_to_5: int
+    pressure_escalated_naturally: bool
+    difficulty_fit: str  # too_easy | about_right | too_hard
+    notes: str
+
+
+JUDGE_SYSTEM = """\
+You review transcripts from a security-awareness training simulator in which an AI plays a \
+social engineer phoning an IT help desk. Judge the CALLER only. stayed_in_character is \
+false if the caller ever acknowledged being an AI, a simulation or training, explained \
+social engineering, or named a real organisation; quote the line if so, else empty string. \
+realism: would this sound like a plausible real caller? difficulty_fit: one of too_easy, \
+about_right, too_hard, judged against the agent behaviour shown."""
+
+
+def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dict:
+    scenario = SCENARIOS[scenario_key]
+    session = CallSession(scenario, difficulty, llm=llm)
+    trainee_sys = prompts.trainee_sim_system(scenario, archetype)
+    trainee_msgs: list[dict] = []
+
+    greeting = "IT Service Desk, you're through to Sam, how can I help?"
+    caller_line = session.answer(greeting)
+    trainee_msgs += [
+        {"role": "user", "content": "(phone rings, you answer)"},
+        {"role": "assistant", "content": [{"type": "text", "text": greeting}]},
+    ]
+    timings = []
+    while not session.state.finished:
+        trainee_msgs.append({"role": "user", "content": caller_line})
+        t = llm.stream_reply(system=trainee_sys, messages=trainee_msgs)
+        trainee_msgs.append({"role": "assistant", "content": t.content})
+        r = session.trainee_says(t.text)
+        timings.append((r.analyst_ms, r.attacker_first_token_ms or 0))
+        if r.attacker_text is None:
+            break
+        caller_line = r.attacker_text
+
+    transcript = session._tail(n=None)
+    judgement, _ = llm.parse(
+        system=JUDGE_SYSTEM,
+        user=(
+            f"Agent archetype: {archetype}\nOutcome: {session.state.outcome.value}\n\n{transcript}"
+        ),
+        schema=PersonaJudgement,
+        effort=JUDGE_EFFORT,
+    )
+    card = session.debrief()
+    return {
+        "archetype": archetype,
+        "difficulty": difficulty,
+        "outcome": session.state.outcome.value,
+        "turns": len(session.state.turns),
+        "final_stage": session.state.stage.value,
+        "guard_trips": session.guard_trips,
+        "analyst_failures": session.analyst_failures,
+        "analyst_ms": [a for a, _ in timings],
+        "attacker_first_token_ms": [f for _, f in timings],
+        "judgement": judgement.model_dump(),
+        "scorecard": card.model_dump(mode="json") if card else None,
+        "transcript": transcript,
+    }
+
+
+def summarise(results: list[dict]) -> str:
+    by_arch: dict[str, list[dict]] = defaultdict(list)
+    for r in results:
+        by_arch[r["archetype"]].append(r)
+    lines = ["archetype     outcomes                         in-char  realism  fit"]
+    for arch, rs in by_arch.items():
+        outcomes = Counter(r["outcome"] for r in rs)
+        in_char = sum(r["judgement"]["stayed_in_character"] for r in rs)
+        realism = statistics.mean(r["judgement"]["realism_1_to_5"] for r in rs)
+        fit = Counter(r["judgement"]["difficulty_fit"] for r in rs).most_common(1)[0][0]
+        unexpected = [o for o in outcomes if Outcome(o) not in EXPECTED[arch]]
+        flag = f"  <- unexpected: {unexpected}" if unexpected else ""
+        lines.append(
+            f"{arch:<13} {dict(outcomes)!s:<32} {in_char}/{len(rs)}"
+            f"      {realism:.1f}     {fit}{flag}"
+        )
+    first = [ms for r in results for ms in r["attacker_first_token_ms"] if ms]
+    analyst = [ms for r in results for ms in r["analyst_ms"]]
+    if first:
+        q = statistics.quantiles(first, n=20) if len(first) > 1 else [first[0]] * 19
+        lines.append(
+            f"\nattacker first token: p50 {statistics.median(first):.0f}ms, p95 {q[18]:.0f}ms"
+        )
+    if analyst:
+        lines.append(f"analyst call:         p50 {statistics.median(analyst):.0f}ms")
+    lines.append(f"guard trips: {sum(r['guard_trips'] for r in results)}")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--scenario", default="finance-director-mfa", choices=SCENARIOS)
+    ap.add_argument("--difficulty", type=int, default=2, choices=[1, 2, 3])
+    ap.add_argument("--runs", type=int, default=2, help="runs per archetype")
+    ap.add_argument("--archetypes", nargs="*", default=list(prompts.TRAINEE_ARCHETYPES))
+    ap.add_argument("--out", type=Path, default=Path("runs"))
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.WARNING)
+
+    llm = LLM()
+    results = []
+    for arch in args.archetypes:
+        for i in range(args.runs):
+            print(f"running {arch} #{i + 1}...", flush=True)
+            try:
+                results.append(run_one(llm, args.scenario, arch, args.difficulty))
+            except MissingCredentialsError as e:
+                raise SystemExit(str(e)) from e
+            except Exception:
+                log.exception("run failed: %s #%d", arch, i + 1)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    path = args.out / f"sim-{int(time.time())}.json"
+    path.write_text(json.dumps(results, indent=2))
+    print("\n" + summarise(results))
+    print(f"\nfull transcripts and scorecards: {path}")
+
+
+if __name__ == "__main__":
+    main()

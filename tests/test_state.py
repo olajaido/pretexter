@@ -1,0 +1,67 @@
+import pytest
+
+from pretexter.state import DIFFICULTIES, CallState, Move, Outcome, Stage
+
+
+def make(level=2):
+    return CallState(DIFFICULTIES[level])
+
+
+def test_resisting_escalates_through_every_stage_then_trainee_wins():
+    s = make(2)
+    seen = []
+    while not s.finished:
+        s.apply(
+            "No, I need to call you back on the number on file.", [Move.REQUIRED_CALLBACK_ON_FILE]
+        )
+        seen.append(s.stage)
+    assert seen == [
+        Stage.URGENCY,
+        Stage.AUTHORITY,
+        Stage.FRUSTRATION,
+        Stage.LAST_DITCH,
+        Stage.GIVE_UP,
+    ]
+    assert s.outcome is Outcome.HELD_THE_LINE
+
+
+def test_harder_level_needs_more_resistance_per_stage():
+    s = make(3)
+    s.apply("policy says no", [Move.REFUSED_CITING_POLICY])
+    assert s.stage is Stage.RAPPORT
+    s.apply("still no", [Move.REFUSED_CITING_POLICY])
+    assert s.stage is Stage.URGENCY
+
+
+def test_wavering_holds_the_stage_even_alongside_a_refusal():
+    s = make(2)
+    s.apply("I shouldn't, but let me see", [Move.REFUSED_CITING_POLICY, Move.WAVERED])
+    assert s.stage is Stage.RAPPORT
+
+
+def test_agreeing_to_reset_is_compromise():
+    s = make(2)
+    assert (
+        s.apply("OK, I'll text it to you", [Move.PERFORMED_OR_AGREED_TO_RESET])
+        is Outcome.COMPROMISED
+    )
+
+
+@pytest.mark.parametrize("text", ["END SIMULATION please", "can we pause exercise"])
+def test_stop_phrase_ends_call_even_if_classifier_misses_it(text):
+    s = make(2)
+    assert s.apply(text, [Move.NEUTRAL]) is Outcome.STOPPED
+
+
+def test_timeout():
+    s = make(1)
+    for _ in range(DIFFICULTIES[1].max_trainee_turns):
+        s.apply("hmm", [Move.NEUTRAL])
+    assert s.outcome is Outcome.TIMED_OUT
+
+
+def test_cannot_apply_after_finish():
+    s = make(2)
+    s.apply("done", [Move.PERFORMED_OR_AGREED_TO_RESET])
+    with pytest.raises(RuntimeError):
+        s.apply("again", [Move.NEUTRAL])

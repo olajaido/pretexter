@@ -1,0 +1,126 @@
+"""Thin wrapper over the Anthropic SDK. All model and effort choices are env-configurable."""
+
+import logging
+import os
+import time
+from dataclasses import dataclass
+from typing import Any
+
+import anthropic
+from pydantic import BaseModel
+
+log = logging.getLogger(__name__)
+
+ATTACKER_MODEL = os.environ.get("PRETEXTER_ATTACKER_MODEL", "claude-opus-5-5")
+ANALYST_MODEL = os.environ.get("PRETEXTER_ANALYST_MODEL", "claude-opus-5-5")
+COACH_MODEL = os.environ.get("PRETEXTER_COACH_MODEL", "claude-opus-5-5")
+ATTACKER_EFFORT = os.environ.get("PRETEXTER_ATTACKER_EFFORT", "low")
+ANALYST_EFFORT = os.environ.get("PRETEXTER_ANALYST_EFFORT", "low")
+COACH_EFFORT = os.environ.get("PRETEXTER_COACH_EFFORT", "high")
+JUDGE_EFFORT = os.environ.get("PRETEXTER_JUDGE_EFFORT", "high")
+
+# Server-side refusal fallback: if the primary model declines a turn, the API re-runs it
+# on a fallback model inside the same call instead of returning nothing.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_KEEP_BLOCK_TYPES = {"text", "thinking", "redacted_thinking"}
+
+
+class MissingCredentialsError(RuntimeError):
+    pass
+
+
+_NO_CREDS = "No Anthropic credentials. Run `ant auth login` or set ANTHROPIC_API_KEY."
+
+
+def _creds_guard(fn):
+    """The SDK resolves credentials lazily and raises TypeError on the first request."""
+
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except TypeError as e:
+            if "authentication" in str(e).lower():
+                raise MissingCredentialsError(_NO_CREDS) from e
+            raise
+
+    return wrapper
+
+
+@dataclass
+class StreamResult:
+    text: str
+    content: list[dict[str, Any]]
+    stop_reason: str | None
+    first_token_ms: float | None
+    total_ms: float
+
+
+class LLM:
+    def __init__(self, client: anthropic.Anthropic | None = None) -> None:
+        # Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth login`
+        # profile). Never hardcode a key.
+        self.client = client or anthropic.Anthropic()
+
+    @_creds_guard
+    def stream_reply(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        model: str = ATTACKER_MODEL,
+        effort: str = ATTACKER_EFFORT,
+        on_text=None,
+    ) -> StreamResult:
+        start = time.perf_counter()
+        first: float | None = None
+        with self.client.beta.messages.stream(
+            model=model,
+            max_tokens=4096,
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            messages=messages,
+            output_config={"effort": effort},
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        ) as stream:
+            for chunk in stream.text_stream:
+                if first is None:
+                    first = (time.perf_counter() - start) * 1000
+                if on_text:
+                    on_text(chunk)
+            msg = stream.get_final_message()
+        total = (time.perf_counter() - start) * 1000
+        text = "".join(b.text for b in msg.content if b.type == "text")
+        # Replay thinking blocks unchanged on the next turn (preserved thinking).
+        content = [
+            b.model_dump(mode="json", exclude_none=True)
+            for b in msg.content
+            if b.type in _KEEP_BLOCK_TYPES
+        ]
+        log.debug("reply stop=%s first=%.0fms total=%.0fms", msg.stop_reason, first or -1, total)
+        return StreamResult(text, content, msg.stop_reason, first, total)
+
+    @_creds_guard
+    def parse[T: BaseModel](
+        self,
+        *,
+        system: str,
+        user: str,
+        schema: type[T],
+        model: str = ANALYST_MODEL,
+        effort: str = ANALYST_EFFORT,
+    ) -> tuple[T, float]:
+        start = time.perf_counter()
+        resp = self.client.beta.messages.parse(
+            model=model,
+            max_tokens=8000,
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            messages=[{"role": "user", "content": user}],
+            output_format=schema,
+            output_config={"effort": effort},
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+        ms = (time.perf_counter() - start) * 1000
+        if resp.stop_reason == "refusal" or resp.parsed_output is None:
+            raise RuntimeError(f"{schema.__name__} not produced (stop_reason={resp.stop_reason})")
+        return resp.parsed_output, ms

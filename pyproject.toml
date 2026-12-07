@@ -1,0 +1,27 @@
+[project]
+name = "pretexter"
+version = "0.1.0"
+description = "Text-only prototype of Pretexter, a help desk vishing sparring partner"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+  "anthropic>=2.17,<3",
+  "pydantic>=2.13,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.1,<10", "ruff>=0.14"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["pretexter*"]

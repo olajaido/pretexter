@@ -1,0 +1,54 @@
+# CLAUDE.md — Pretexter
+
+Read this first. It is the durable context for any Claude session working in this repo.
+
+## What this is
+Pretexter is a Twilio Voice AI Hackathon entry (Track 2, Voice-First NPC; Track 2 is an
+assumption, see docs/decisions.md A4). An AI plays "Mark Davies from Finance" phoning an IT help
+desk to talk the trainee into a password or MFA reset. Code drives an escalation ladder; after
+the call a coach gives an instant, policy-scored debrief.
+
+Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/prd.md.
+
+## Hard rules
+- Ask the user before creating any cloud resource (AWS, Twilio), buying numbers, or spending money.
+- Never commit secrets. Keys live in SSM Parameter Store (SecureString, KMS) in AWS, and in
+  `ant auth login` or `ANTHROPIC_API_KEY` locally. gitleaks runs in CI.
+- Everything in scenarios is fictional: Brackenfield Freight, `07700 900xxx` numbers (Ofcom drama
+  range), `.example` domains. `guard.py` blocks real organisation names (S1). Keep it that way.
+- History is append-only: never edit or drop past assistant turns (thinking blocks are replayed).
+  Steer the attacker with mid-conversation system notes, not by rewriting history.
+- The score is computed in code (`scoring.py`). The coach explains it and never sets it.
+
+## Decisions (full log: docs/decisions.md)
+- Model `claude-opus-5-5` for every call. Effort low on live turns (attacker, classifier),
+  high for coach and sim judge.
+- Voice: Twilio Conversation Relay over WebSocket, unless a one-day Agent Connect spike shows it
+  supports mid-call voice switching and interrupt events.
+- AWS us-east-1. ECS Fargate in private subnets behind an ALB; CloudFront default domain with WAF;
+  ALB only accepts the CloudFront prefix list plus a secret origin header. DynamoDB with TTL for
+  call records, CloudWatch for logs, metrics and alarms. GitHub OIDC for deploys (no long-lived keys).
+- Separate repo per hackathon project. The shared voice core (`relay_core/`) and Terraform module
+  (`infra/modules/fargate-wss-service/`) are vendored at a tagged version from the Awaab Line
+  project. Do not edit vendored code here; change it upstream and re-sync.
+- Licence Apache-2.0.
+
+## Conventions
+- Python 3.12, ruff (line length 100), pytest. Tests must stay offline (use FakeLLM).
+- Terraform: modules plus environments, remote state in S3 with locking, all resources tagged
+  (Project=pretexter, Environment, Owner, ManagedBy=terraform). Plan in CI, apply behind a manual gate.
+- Containers: pinned image tags, multi-stage build, non-root user, .dockerignore.
+
+## Run
+```bash
+pip install -e '.[dev]'
+pytest                                 # offline
+ant auth login                         # or export ANTHROPIC_API_KEY
+python -m pretexter.cli --difficulty 2 # you play the help desk
+python -m pretexter.simulate --runs 5  # gate G0: persona quality across 4 trainee archetypes
+```
+
+## Where things are
+- Living PRD (Claude Doc): https://claude.ai/artifact/TA52Qfpp1BWVnFa4rDm7CU
+- Spec, architecture, plan (Claude Doc): https://claude.ai/artifact/GfSc2LUZjY2vN7si4PkAJW
+- docs/prd.md is a condensed snapshot; the Claude Doc wins if they differ.

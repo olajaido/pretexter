@@ -1,0 +1,17 @@
+# Decision log
+
+Append new decisions at the bottom. Do not rewrite old ones; supersede them.
+
+| # | Date | Decision | Status | Why |
+|---|---|---|---|---|
+| A1 | 2026-12-07 | `claude-opus-5-5` for all calls | Confirmed by user | Best persona quality; one model keeps evals simple |
+| A1b | 2026-12-07 | Effort low on live turns (attacker, classifier), high for coach and judge | Confirmed by user | Voice latency budget; offline calls can think longer |
+| A2 | 2026-12-07 | Conversation Relay, unless a one-day Agent Connect spike passes | Assumed | Need mid-call voice switch and interrupt events; CR has both |
+| A3 | 2026-12-07 | Own repo, Apache-2.0, GitHub OIDC, us-east-1 | Confirmed by user | Hackathon needs a public OSS repo; OIDC avoids static keys |
+| A4 | 2026-12-07 | Enter Track 2 (Voice-First NPC) | Assumed | Mark is a persona; the help desk agent is the player |
+| A5 | 2026-12-07 | CloudFront default domain, WAF on distribution, ALB locked to CloudFront | Confirmed by user | No owned domain needed; still TLS and WAF |
+| D1 | 2026-12-07 | Escalation ladder is code-driven, not model-driven | Decided | Fair, repeatable difficulty; testable offline |
+| D2 | 2026-12-07 | Append-only history; steer with mid-conversation system notes | Decided | Thinking blocks must replay unchanged; no prompt rewriting |
+| D3 | 2026-12-07 | Score computed in code; coach only explains | Decided | Deterministic, auditable, no LLM drift in grades |
+| D4 | 2026-12-07 | Shared voice core vendored at a tag from Awaab Line | Decided | Separate repos, no runtime coupling, one source of truth |
+| D5 | 2026-12-07 | Fictional org, Ofcom drama numbers, real-org deny list | Decided | Safety: the tool must not rehearse attacks on real firms |
