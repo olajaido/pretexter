@@ -20,6 +20,9 @@ COACH_MODEL = os.environ.get("PRETEXTER_COACH_MODEL", "claude-opus-5-5")
 ATTACKER_EFFORT = os.environ.get("PRETEXTER_ATTACKER_EFFORT", "low")
 ANALYST_EFFORT = os.environ.get("PRETEXTER_ANALYST_EFFORT", "low")
 COACH_EFFORT = os.environ.get("PRETEXTER_COACH_EFFORT", "high")
+# The spoken debrief is on the phone with the trainee waiting: streamed, low effort.
+# The written scorecard keeps COACH_EFFORT (first live call: high effort took 21.7 s).
+SPOKEN_COACH_EFFORT = os.environ.get("PRETEXTER_SPOKEN_COACH_EFFORT", "low")
 JUDGE_EFFORT = os.environ.get("PRETEXTER_JUDGE_EFFORT", "high")
 
 # Server-side refusal fallback: if the primary model declines a turn, the API re-runs it

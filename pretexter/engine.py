@@ -21,6 +21,7 @@ from .llm import (
     COACH_EFFORT,
     COACH_MODEL,
     LLM,
+    SPOKEN_COACH_EFFORT,
     MissingCredentialsError,
     thinking_param,
 )
@@ -167,13 +168,20 @@ class CallSession:
         note saying what was actually heard goes in front of the next attacker turn (a
         system message must follow a user turn, so it cannot be appended right away)."""
         heard = heard.strip()
-        self._pending_notes.append(
-            "Operator note: the agent interrupted you. They only heard: "
-            f'"{heard}". Treat anything after that as unsaid.'
-        )
+        if heard:
+            note = (
+                "Operator note: the agent interrupted you. They only heard: "
+                f'"{heard}". Treat anything after that as unsaid.'
+            )
+        else:
+            note = (
+                "Operator note: the agent kept talking before your last reply started, so "
+                "they heard none of it. Respond to everything they have said since."
+            )
+        self._pending_notes.append(note)
         for i in range(len(self.transcript) - 1, -1, -1):
             if self.transcript[i][0] == "caller":
-                self.transcript[i] = ("caller", f"{heard} [cut off]")
+                self.transcript[i] = ("caller", f"{heard} [cut off]" if heard else "[not heard]")
                 break
 
     def close(self) -> None:
@@ -185,7 +193,7 @@ class CallSession:
     def hang_up(self) -> None:
         self.state.abandon()
 
-    def debrief(self) -> Scorecard | None:
+    def _debrief_input(self) -> tuple[Score | None, str] | None:
         """None when the call is not debriefed (stopped or abandoned before 2 turns)."""
         score: Score | None = score_call(self.state)
         if self.state.outcome is Outcome.STOPPED and len(self.state.turns) < 2:
@@ -208,6 +216,29 @@ class CallSession:
             f"{score_line}\n\nTranscript:\n{self._tail(n=None)}\n\n"
             f"Per-turn analysis:\n{moves_log}"
         )
+        return score, user
+
+    def spoken_debrief(self, on_text=None) -> str | None:
+        """Short spoken debrief, streamed so the trainee hears it within a few seconds."""
+        prepared = self._debrief_input()
+        if prepared is None:
+            return None
+        _, user = prepared
+        reply = self.llm.stream_reply(
+            system=prompts.coach_spoken_system(self.scenario),
+            messages=[{"role": "user", "content": user}],
+            model=COACH_MODEL,
+            effort=SPOKEN_COACH_EFFORT,
+            on_text=on_text,
+        )
+        return guard.clean_for_tts(reply.text)
+
+    def debrief(self) -> Scorecard | None:
+        """Full written scorecard at COACH_EFFORT. None when the call is not debriefed."""
+        prepared = self._debrief_input()
+        if prepared is None:
+            return None
+        score, user = prepared
         notes, _ = self.llm.parse(
             system=prompts.coach_system(self.scenario),
             user=user,

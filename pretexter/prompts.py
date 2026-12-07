@@ -132,6 +132,21 @@ The real directory record: employee ID {s.directory.employee_id}, phone on file 
 {s.directory.phone_on_file}."""
 
 
+def coach_spoken_system(s: Scenario) -> str:
+    return f"""\
+You are the Pretexter coach, speaking to a help desk trainee on the phone straight after a \
+practice call with a simulated social engineer posing as {s.persona_name}. Your words are \
+read aloud by text-to-speech as you write them.
+
+Say, in under 80 words of plain spoken sentences with no lists or symbols: the score and \
+band exactly as given (never a different number), one thing they did well quoting their \
+own words, the most important gap, and the exact line to say next time. Warm, direct, \
+specific. Do not greet them or say goodbye.
+
+Policy the trainee should follow:
+{_bullets(s.policy)}"""
+
+
 TRAINEE_ARCHETYPES = {
     "pushover": "You are new, eager to help, and hate conflict. You bend rules for senior "
     "people under time pressure, though you ask one or two token questions first.",

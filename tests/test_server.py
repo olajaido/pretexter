@@ -106,3 +106,49 @@ def test_difficulty_parameter_is_validated():
     assert difficulty_from({"customParameters": {"difficulty": "9"}}) == 2
     assert difficulty_from({"customParameters": {"difficulty": "x"}}) == 2
     assert difficulty_from({}) == 2
+
+
+class FinalTurnLLM(FakeLLM):
+    """Ends the call on the first trainee turn; Mark's reply is slow so a barge-in can land
+    mid-turn, as on the second live call. The next stream is the spoken coach."""
+
+    def __init__(self):
+        self.replies = ["Is there really no one there who can sort this?", "COACH: well done."]
+
+    def stream_reply(self, *, on_text=None, **kw):
+        import time
+
+        time.sleep(0.3)
+        return super().stream_reply(on_text=on_text, **kw)
+
+    def parse(self, *, schema, **kw):
+        if schema is TurnAnalysis:
+            return TurnAnalysis(moves=[Move.PERFORMED_OR_AGREED_TO_RESET], evidence="x"), 1.0
+        return super().parse(schema=schema, **kw)
+
+
+def test_coach_is_heard_after_a_barge_in_on_the_final_turn():
+    from pretexter.voice import COACH_BRIDGE
+
+    app = create(settings(), llm=FinalTurnLLM(), handler_kwargs=FAST)
+    with TestClient(app) as client, client.websocket_connect("/relay") as ws:
+        ws.send_text(json.dumps({"type": "setup", "callSid": "CA200"}))
+        recv_until(ws, lambda m: m["type"] == "text")
+        ws.send_text(json.dumps({"type": "prompt", "voicePrompt": "Okay, I'll send it."}))
+        ws.send_text(
+            json.dumps(
+                {"type": "interrupt", "utteranceUntilInterrupt": "", "durationUntilInterruptMs": 0}
+            )
+        )
+        texts, msg = [], None
+        while True:
+            msg = json.loads(ws.receive_text())
+            if msg["type"] == "end":
+                break
+            if msg["type"] == "text":
+                texts.append(msg)
+        spoken = [m["token"] for m in texts]
+        assert FINANCE_DIRECTOR.thanks_line in spoken
+        assert COACH_BRIDGE in spoken
+        assert "COACH: well done." in "".join(spoken)
+        assert all(m["interruptible"] is False for m in texts if m["token"] == COACH_BRIDGE)

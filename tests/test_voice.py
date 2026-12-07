@@ -10,6 +10,8 @@ from pretexter.scenario import FINANCE_DIRECTOR
 from pretexter.state import Move, Outcome
 from pretexter.voice import COACH_BRIDGE, FILLERS, STOPPED_LINE, PretexterCall, Voice
 
+SPOKEN_COACH = "You scored well. Next time, offer the callback first."
+
 
 class FakeRelay:
     def __init__(self):
@@ -38,7 +40,8 @@ class SlowLLM:
 
     def stream_reply(self, *, messages, on_text=None, **_):
         self.stream_calls.append(messages)
-        text = self.replies.pop(0)
+        # Once Mark's scripted replies run out, the next stream is the spoken coach.
+        text = self.replies.pop(0) if self.replies else SPOKEN_COACH
         time.sleep(self.delay)
         if on_text:
             for w in text.split(" "):
@@ -161,8 +164,10 @@ def test_compromise_hands_over_to_coach_and_ends():
         assert session.state.outcome is Outcome.COMPROMISED
         texts = [s[1] for s in relay.sent if s[0] == "text"]
         assert COACH_BRIDGE in texts
-        assert "offer the callback first" in texts[-1]
+        after_bridge = "".join(texts[texts.index(COACH_BRIDGE) + 1 :])
+        assert "offer the callback first" in after_bridge
         assert relay.sent[-1][0] == "end"
+        await call._background  # written scorecard finishes after hang-up
         assert call.scorecard is not None
 
     asyncio.run(go())

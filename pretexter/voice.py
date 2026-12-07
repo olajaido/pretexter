@@ -104,6 +104,7 @@ class PretexterCall:
         self.timings: list[TurnTiming] = []
         self._last_mark_text = ""
         self._call_sid = ""
+        self._background: asyncio.Task | None = None
         self.scorecard: Scorecard | None = None
 
     # -- core -> handler -------------------------------------------------------------
@@ -242,9 +243,19 @@ class PretexterCall:
         }.get(result.outcome)
         if line:
             await self._wait_spoken(self._last_mark_text)
-            await self.out.send_text(line, last=True)
+            self._clear_interrupt()
+            await self.out.send_text(line, last=True, interruptible=False)
             self.session.transcript.append(("caller", line))
             self._last_mark_text = line
+
+    def _clear_interrupt(self) -> None:
+        """The core drops every send_text after a barge-in until the next turn starts. The
+        closing line and the coach run inside the interrupted turn, so lift the flag first
+        (second live call: the trainee talked over Mark's last line and heard silence)."""
+        flag = getattr(self.out, "interrupted", None)
+        if flag is not None:
+            flag.clear()
+        self._interrupted_turn = -1
 
     async def _wait_spoken(self, text: str) -> None:
         if text:
@@ -261,39 +272,70 @@ class PretexterCall:
         log.info("call %s finished: %s", self._call_sid, outcome.value)
         # Let Mark's last line play out before the voice changes.
         await self._wait_spoken(self._last_mark_text)
+        self._clear_interrupt()
         if self.coach_voice:
             v = self.coach_voice
             await self.out.set_voice(v.tts_language, v.tts_provider, v.voice)
         if outcome is Outcome.STOPPED:
-            await self.out.send_text(STOPPED_LINE, last=True)
+            await self.out.send_text(STOPPED_LINE, last=True, interruptible=False)
             await self._wait_spoken(STOPPED_LINE)
         else:
-            # The coach runs at high effort and takes a while: say something first.
-            await self.out.send_text(COACH_BRIDGE, last=True)
-            t0 = time.perf_counter()
-            try:
-                self.scorecard = await asyncio.to_thread(self.session.debrief)
-            except Exception:
-                log.exception("debrief failed")
-                self.scorecard = None
-            log.info("debrief took %.1fs", time.perf_counter() - t0)
-            if self.scorecard is not None:
-                spoken = self.scorecard.notes.spoken_debrief
-                log.info("score %s (%s)", self.scorecard.score, self.scorecard.band)
-                await self.out.send_text(spoken, last=True)
-                await self._wait_spoken(spoken)
-            else:
-                await self._wait_spoken(COACH_BRIDGE)
+            # Not interruptible: a trainee saying "hello?" must not cut the coach off.
+            await self.out.send_text(COACH_BRIDGE, last=True, interruptible=False)
+            spoken = await self._stream_spoken_debrief()
+            await self._wait_spoken(spoken or COACH_BRIDGE)
+            # The full written scorecard (high effort, ~20 s) carries on after hang-up.
+            self._background = asyncio.create_task(self._full_debrief_then_log())
+            await self.out.end(self._handoff(outcome))
+            return
         self._write_call_log()
         # `end` hands the call back to Twilio at once and drops any speech still queued,
         # so it only goes out after the waits above.
-        await self.out.end(
-            {
-                "reason": "simulation-complete",
-                "outcome": outcome.value,
-                "score": self.scorecard.score if self.scorecard else None,
-            }
-        )
+        await self.out.end(self._handoff(outcome))
+
+    def _handoff(self, outcome: Outcome) -> dict[str, Any]:
+        return {"reason": "simulation-complete", "outcome": outcome.value}
+
+    async def _stream_spoken_debrief(self) -> str | None:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+        def on_text(chunk: str) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, chunk)
+
+        async def run() -> str | None:
+            try:
+                return await asyncio.to_thread(self.session.spoken_debrief, on_text)
+            finally:
+                queue.put_nowait(None)
+
+        t0 = time.perf_counter()
+        worker = asyncio.create_task(run())
+        first = None
+        while (chunk := await queue.get()) is not None:
+            if first is None:
+                first = time.perf_counter() - t0
+            await self.out.send_text(chunk, last=False, interruptible=False)
+        try:
+            text = await worker
+        except Exception:
+            log.exception("spoken debrief failed")
+            text = None
+        if first is not None:
+            await self.out.send_text("", last=True, interruptible=False)
+        log.info("spoken debrief first words after %ss", None if first is None else round(first, 1))
+        return text
+
+    async def _full_debrief_then_log(self) -> None:
+        t0 = time.perf_counter()
+        try:
+            self.scorecard = await asyncio.to_thread(self.session.debrief)
+            if self.scorecard is not None:
+                log.info("score %s (%s)", self.scorecard.score, self.scorecard.band)
+        except Exception:
+            log.exception("written debrief failed")
+        log.info("written debrief took %.1fs", time.perf_counter() - t0)
+        self._write_call_log()
 
     def _write_call_log(self) -> None:
         if not self.call_log_dir:
