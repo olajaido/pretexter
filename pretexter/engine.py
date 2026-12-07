@@ -108,6 +108,7 @@ class CallSession:
         self._pool = ThreadPoolExecutor(max_workers=1) if self.parallel_analyst else None
         # Validates the combination up front (Opus 5.5 cannot turn thinking off).
         self._thinking = thinking_param(self.attacker_model, self.attacker_thinking)
+        self._pending_notes: list[str] = []
 
     # -- call flow ---------------------------------------------------------------
 
@@ -160,6 +161,20 @@ class CallSession:
         )
         self.transcript.append(("caller", SILENCE_NUDGE_LINE))
         return SILENCE_NUDGE_LINE
+
+    def note_interrupted(self, heard: str) -> None:
+        """The trainee barged in. History stays append-only: the full reply remains, and a
+        note saying what was actually heard goes in front of the next attacker turn (a
+        system message must follow a user turn, so it cannot be appended right away)."""
+        heard = heard.strip()
+        self._pending_notes.append(
+            "Operator note: the agent interrupted you. They only heard: "
+            f'"{heard}". Treat anything after that as unsaid.'
+        )
+        for i in range(len(self.transcript) - 1, -1, -1):
+            if self.transcript[i][0] == "caller":
+                self.transcript[i] = ("caller", f"{heard} [cut off]")
+                break
 
     def hang_up(self) -> None:
         self.state.abandon()
@@ -285,6 +300,9 @@ class CallSession:
         return guard.unsafe(text) or guard.leaks_record(text, secrets, said)
 
     def _attacker_line(self, note: str | None, on_text):
+        if self._pending_notes:
+            note = "\n".join(self._pending_notes + ([note] if note else []))
+            self._pending_notes.clear()
         msgs = self.messages + ([{"role": "system", "content": note}] if note else [])
         gate = _ClauseGate(on_text, self._line_unsafe)
         reply = self.llm.stream_reply(

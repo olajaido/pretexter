@@ -38,3 +38,19 @@ Trainee phone ──PSTN──▶ Twilio Voice ──Conversation Relay (STT/TTS
 tag (see `relay_core/VERSION` once synced). Interface: handler, `set_voice()`, async per-turn
 side-call hook, `append_system_note()`, effort per call. Module variable `edge_mode =
 "cloudfront_default"`.
+
+## Call handler (`pretexter/voice.py`)
+One `PretexterCall` per phone call, plugged into the shared core's handler factory. Interface
+agreed with the Awaab Line thread on 7 Dec (core v0.1.0, pending):
+
+| Core → handler | Handler behaviour |
+|---|---|
+| `on_setup` | Speaks the scripted opener whole (no model call) |
+| `on_prompt(text)` | Runs the engine turn in a worker thread; streams guarded clauses with `send_text(last=False)`, then an empty `last=True`. If nothing is ready after 0.7 s, speaks a neutral filler ("Mm,", "Right,", "Yeah,") first |
+| `on_interrupt(heard, ms)` | Drops the rest of the line; queues an "they only heard …" note in front of the next attacker turn (history stays append-only) |
+| `on_silence` (core timer) | One "Are you still there?", then timed out |
+| `on_close` | Abandoned if mid-call |
+| Call finished | `set_voice` to the coach voice (env `PRETEXTER_COACH_TTS_PROVIDER`, `PRETEXTER_COACH_VOICE`), bridge line, spoken debrief, `end` with outcome and score in `handoffData` |
+
+The core validates `X-Twilio-Signature` on the WebSocket handshake against the public
+(CloudFront) URL, serialises `on_prompt` per call, and reuses the handler on reconnect.

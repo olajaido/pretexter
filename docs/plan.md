@@ -23,3 +23,8 @@ real line. Both are front-loaded into weeks 1 and 2.
 - [ ] Twilio promo code requested; account upgraded (trials lack Conversation Relay); US number
 - [ ] Agent Connect spike: mid-call voice switch + interrupt events? Record result as A2
 - [ ] Hand-label 50 classifier turns for a small eval set
+
+## Week 2 progress (started early, 7 Dec)
+- [x] Call handler with filler, barge-in, silence, stop phrase, coach hand-over; 8 offline tests
+- [ ] Vendor shared core v0.1.0 when tagged; wire handler factory; local run through a tunnel
+- [ ] First real call (needs Twilio upgrade and a number)
