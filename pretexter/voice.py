@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 from .engine import CallSession, Scorecard, TurnResult
@@ -32,7 +34,10 @@ FILLER_AFTER_S = float(os.environ.get("PRETEXTER_FILLER_AFTER_S", "0.7"))
 FILLERS = ("Mm,", "Right,", "Yeah,")
 # Silence: seconds after Mark's line has (roughly) finished being spoken.
 SILENCE_AFTER_S = float(os.environ.get("PRETEXTER_SILENCE_AFTER_S", "8"))
-SPEECH_CHARS_PER_S = 15.0  # rough TTS speed, used only to start the silence timer
+SPEECH_CHARS_PER_S = 14.0  # rough TTS speed (matches the core's silence estimate)
+SPEECH_PAD_S = 1.0
+# Optional local call records (transcript, moves, scorecard) for debugging. Gitignored.
+CALL_LOG_DIR = os.environ.get("PRETEXTER_CALL_LOG_DIR")
 
 COACH_BRIDGE = "Okay, that's the end of the simulation. Give me a moment to look at how you did."
 STOPPED_LINE = "Simulation ended. No problem, you can start a new one whenever you like."
@@ -83,6 +88,11 @@ class PretexterCall:
     silence_after_s: float = SILENCE_AFTER_S
     # The shared core runs the silence timer and calls on_silence(); keep ours off then.
     own_silence_timer: bool = False
+    # Used to wait until speech has (roughly) played: Conversation Relay has no
+    # "finished speaking" event, and `end` or a voice switch cuts off queued speech.
+    speech_chars_per_s: float = SPEECH_CHARS_PER_S
+    speech_pad_s: float = SPEECH_PAD_S
+    call_log_dir: str | None = CALL_LOG_DIR
     rng: random.Random = field(default_factory=random.Random)
 
     def __post_init__(self) -> None:
@@ -92,12 +102,15 @@ class PretexterCall:
         self._silence_task: asyncio.Task | None = None
         self._ended = False
         self.timings: list[TurnTiming] = []
+        self._last_mark_text = ""
+        self._call_sid = ""
         self.scorecard: Scorecard | None = None
 
     # -- core -> handler -------------------------------------------------------------
 
     async def on_setup(self, setup: dict) -> None:
-        log.info("call setup sid=%s", setup.get("callSid"))
+        self._call_sid = str(setup.get("callSid") or "")
+        log.info("call setup sid=%s", self._call_sid)
         if self.session is None:
             if self.make_session is None:
                 raise RuntimeError("PretexterCall needs a session or make_session")
@@ -188,13 +201,25 @@ class PretexterCall:
             spoken.append(clause)
             await self.out.send_text(clause, last=False)
 
-        await worker
+        result = await worker
         interrupted = self._interrupted_turn == turn
         if not interrupted and (spoken or filler_sent):
             await self.out.send_text("", last=True)
         self.timings.append(TurnTiming(first_ms, filler_sent, interrupted))
+        self._last_mark_text = "" if interrupted else "".join(spoken)
+        log.info(
+            "turn %d moves=%s stage=%s outcome=%s wait=%sms filler=%s interrupted=%s",
+            turn,
+            [m.value for m in result.moves],
+            result.stage.value,
+            result.outcome.value,
+            None if first_ms is None else round(first_ms),
+            filler_sent,
+            interrupted,
+        )
 
         if self.session.state.finished:
+            await self._close_in_character(result)
             await self._finish()
         else:
             self._arm_silence("".join(spoken))
@@ -202,7 +227,28 @@ class PretexterCall:
     async def _speak_whole(self, line: str) -> None:
         self._speaking_turn += 1
         await self.out.send_text(line, last=True)
+        self._last_mark_text = line
         self._arm_silence(line)
+
+    async def _close_in_character(self, result: TurnResult) -> None:
+        """In parallel mode the classifier can end the call after Mark's reply was written
+        for the old stage. Give him a scripted closing line so the call doesn't just stop."""
+        if not self.session.parallel_analyst or result.attacker_text is None:
+            return
+        line = {
+            Outcome.HELD_THE_LINE: self.session.scenario.give_up_line,
+            Outcome.COMPROMISED: self.session.scenario.thanks_line,
+            Outcome.TIMED_OUT: self.session.scenario.timeout_line,
+        }.get(result.outcome)
+        if line:
+            await self._wait_spoken(self._last_mark_text)
+            await self.out.send_text(line, last=True)
+            self.session.transcript.append(("caller", line))
+            self._last_mark_text = line
+
+    async def _wait_spoken(self, text: str) -> None:
+        if text:
+            await asyncio.sleep(len(text) / self.speech_chars_per_s + self.speech_pad_s)
 
     # -- end of call ------------------------------------------------------------------
 
@@ -212,17 +258,35 @@ class PretexterCall:
         self._ended = True
         self._cancel_silence()
         outcome = self.session.state.outcome
+        log.info("call %s finished: %s", self._call_sid, outcome.value)
+        # Let Mark's last line play out before the voice changes.
+        await self._wait_spoken(self._last_mark_text)
         if self.coach_voice:
             v = self.coach_voice
             await self.out.set_voice(v.tts_language, v.tts_provider, v.voice)
         if outcome is Outcome.STOPPED:
             await self.out.send_text(STOPPED_LINE, last=True)
+            await self._wait_spoken(STOPPED_LINE)
         else:
             # The coach runs at high effort and takes a while: say something first.
             await self.out.send_text(COACH_BRIDGE, last=True)
-            self.scorecard = await asyncio.to_thread(self.session.debrief)
+            t0 = time.perf_counter()
+            try:
+                self.scorecard = await asyncio.to_thread(self.session.debrief)
+            except Exception:
+                log.exception("debrief failed")
+                self.scorecard = None
+            log.info("debrief took %.1fs", time.perf_counter() - t0)
             if self.scorecard is not None:
-                await self.out.send_text(self.scorecard.notes.spoken_debrief, last=True)
+                spoken = self.scorecard.notes.spoken_debrief
+                log.info("score %s (%s)", self.scorecard.score, self.scorecard.band)
+                await self.out.send_text(spoken, last=True)
+                await self._wait_spoken(spoken)
+            else:
+                await self._wait_spoken(COACH_BRIDGE)
+        self._write_call_log()
+        # `end` hands the call back to Twilio at once and drops any speech still queued,
+        # so it only goes out after the waits above.
         await self.out.end(
             {
                 "reason": "simulation-complete",
@@ -231,13 +295,35 @@ class PretexterCall:
             }
         )
 
+    def _write_call_log(self) -> None:
+        if not self.call_log_dir:
+            return
+        try:
+            d = Path(self.call_log_dir)
+            d.mkdir(parents=True, exist_ok=True)
+            name = self._call_sid or f"call-{int(time.time())}"
+            record = {
+                "call_sid": self._call_sid,
+                "outcome": self.session.state.outcome.value,
+                "turns": [
+                    {"moves": [m.value for m in t.moves], "stage_after": t.stage_after.value}
+                    for t in self.session.state.turns
+                ],
+                "timings": [t.__dict__ for t in self.timings],
+                "transcript": self.session.transcript,
+                "scorecard": self.scorecard.model_dump(mode="json") if self.scorecard else None,
+            }
+            (d / f"{name}.json").write_text(json.dumps(record, indent=2))
+        except OSError:
+            log.exception("could not write call log")
+
     # -- silence timer ----------------------------------------------------------------
 
     def _arm_silence(self, spoken_text: str) -> None:
         self._cancel_silence()
         if not self.own_silence_timer:
             return
-        delay = len(spoken_text) / SPEECH_CHARS_PER_S + self.silence_after_s
+        delay = len(spoken_text) / self.speech_chars_per_s + self.silence_after_s
 
         async def fire() -> None:
             await asyncio.sleep(delay)

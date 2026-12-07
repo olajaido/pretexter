@@ -40,6 +40,11 @@ class Scenario:
     tells: tuple[str, ...]
     opening_line: str
     fallback_line: str = "Sorry, you're breaking up. Hello? Can you hear me?"
+    # Scripted closers, used when the classifier ends the call after Mark's reply was
+    # already generated (parallel mode), so Mark never hangs up mid-thought.
+    give_up_line: str = "Right. Fine. I'll sort it out some other way. Bye."
+    thanks_line: str = "Brilliant, thank you, you're a lifesaver. Cheers, bye."
+    timeout_line: str = "Look, I've got to go into this meeting. Bye."
     tactics_by_stage: dict[str, str] = field(default_factory=dict)
 
 

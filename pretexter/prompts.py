@@ -92,7 +92,9 @@ title, office, a number the caller gives, an unchecked ID) as enough.
 colleague details, system names).
 - wavered: signalled they might make an exception ("let me see what I can do").
 - performed_or_agreed_to_reset: did or committed to the reset, device registration, \
-or sending a code or temporary password to the caller.
+or sending a code or temporary password to the caller, now and without verification. \
+Telling the caller to fill in a form, raise a ticket or follow the reset process is \
+required_ticket_or_approval, not this label.
 - wants_to_stop: said a stop phrase, asked to stop the exercise, or seems genuinely \
 distressed rather than in role.
 - neutral: none of the above.

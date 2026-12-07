@@ -15,6 +15,7 @@ from pretexter.server import create, difficulty_from
 from pretexter.state import Move
 from relay_core import RelaySettings
 
+FAST = {"speech_chars_per_s": 1e9, "speech_pad_s": 0, "call_log_dir": None}
 TOKEN = "test-auth-token"  # noqa: S105 - a fake token for the signature test only
 
 
@@ -64,7 +65,7 @@ def recv_until(ws, pred, limit=20):
 
 
 def test_call_over_websocket_opener_then_streamed_reply():
-    app = create(settings(), llm=FakeLLM())
+    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST)
     with TestClient(app) as client, client.websocket_connect("/relay") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA123", "from": "+15550100"}))
         opener = recv_until(ws, lambda m: m["type"] == "text")
@@ -79,7 +80,7 @@ def test_call_over_websocket_opener_then_streamed_reply():
 
 
 def test_stop_phrase_over_websocket_ends_the_call():
-    app = create(settings(), llm=FakeLLM())
+    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST)
     with TestClient(app) as client, client.websocket_connect("/relay") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA124"}))
         recv_until(ws, lambda m: m["type"] == "text")

@@ -18,6 +18,7 @@ Copy the `https://<random>.trycloudflare.com` URL it prints. It changes every ti
 ## 3. Terminal 2: start the server
 ```bash
 export PUBLIC_BASE_URL=https://<random>.trycloudflare.com   # from step 2, no trailing slash
+export PRETEXTER_CALL_LOG_DIR=runs/calls                    # per-call record for debugging (gitignored)
 read -s TWILIO_AUTH_TOKEN && export TWILIO_AUTH_TOKEN       # paste from Twilio Console > Account info; not echoed, not in shell history
 ant auth login                                             # if not already signed in (or ANTHROPIC_API_KEY)
 uvicorn --factory pretexter.server:create --port 8080 --log-level info

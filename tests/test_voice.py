@@ -61,9 +61,12 @@ class SlowLLM:
         ), 1.0
 
 
-def make_call(llm, **kw):
-    session = CallSession(FINANCE_DIRECTOR, 2, llm=llm, parallel_analyst=False)
+def make_call(llm, parallel=False, **kw):
+    session = CallSession(FINANCE_DIRECTOR, 2, llm=llm, parallel_analyst=parallel)
     relay = FakeRelay()
+    kw.setdefault("speech_chars_per_s", 1e9)  # tests don't wait for speech to "play"
+    kw.setdefault("speech_pad_s", 0)
+    kw.setdefault("call_log_dir", None)
     call = PretexterCall(relay, session, rng=random.Random(0), **kw)  # noqa: S311
     return call, relay, session
 
@@ -185,5 +188,54 @@ def test_close_mid_call_counts_as_abandoned():
         await call.on_setup({})
         await call.on_close()
         assert session.state.outcome is Outcome.ABANDONED
+
+    asyncio.run(go())
+
+
+def test_parallel_mode_closes_in_character_before_the_coach():
+    """First real call: the classifier ended the call after Mark's reply was written, so the
+    line just went to the coach (and `end` cut the coach off). Mark now closes first."""
+
+    async def go():
+        llm = SlowLLM(
+            [[Move.PERFORMED_OR_AGREED_TO_RESET]],
+            ["Is there really no one there who can sort this?"],
+        )
+        call, relay, session = make_call(llm, parallel=True)
+        await call.on_setup({"callSid": "CA1"})
+        await call.on_prompt("Fine, I'll send the code to your new number.")
+        texts = [s[1] for s in relay.sent if s[0] == "text"]
+        i_thanks = texts.index(FINANCE_DIRECTOR.thanks_line)
+        assert texts.index(COACH_BRIDGE) > i_thanks
+        assert relay.sent[-1][0] == "end"
+        session.close()
+
+    asyncio.run(go())
+
+
+def test_end_waits_for_the_debrief_to_be_spoken():
+    async def go():
+        llm = SlowLLM([], [])
+        # 200 chars/s: the ~55-char debrief needs ~0.27 s before `end` may go out.
+        call, relay, _ = make_call(llm, speech_chars_per_s=200, speech_pad_s=0)
+        await call.on_setup({})
+        relay.sent.clear()
+        t0 = time.perf_counter()
+        call.session.state.time_out()
+        await call._finish()
+        elapsed = time.perf_counter() - t0
+        assert relay.sent[-1][0] == "end"
+        assert elapsed >= 0.25
+
+    asyncio.run(go())
+
+
+def test_call_log_is_written_when_configured(tmp_path):
+    async def go():
+        call, _, _ = make_call(SlowLLM([], []), call_log_dir=str(tmp_path))
+        await call.on_setup({"callSid": "CAlog"})
+        await call.on_prompt("end simulation")
+        data = (tmp_path / "CAlog.json").read_text()
+        assert '"outcome": "stopped"' in data
 
     asyncio.run(go())

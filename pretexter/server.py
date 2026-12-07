@@ -47,7 +47,24 @@ def mark_relay_options() -> dict[str, Any]:
     return opts
 
 
-def create(settings: RelaySettings | None = None, llm: LLM | None = None) -> FastAPI:
+def _configure_logging() -> None:
+    # uvicorn only configures its own loggers; without this, turn and outcome logs vanish.
+    for name in ("pretexter", "relay_core"):
+        lg = logging.getLogger(name)
+        if not lg.handlers:
+            h = logging.StreamHandler()
+            h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            lg.addHandler(h)
+            lg.setLevel(os.environ.get("PRETEXTER_LOG_LEVEL", "INFO"))
+            lg.propagate = False
+
+
+def create(
+    settings: RelaySettings | None = None,
+    llm: LLM | None = None,
+    handler_kwargs: dict[str, Any] | None = None,
+) -> FastAPI:
+    _configure_logging()
     shared_llm = llm or LLM()
     scenario = SCENARIOS[SCENARIO_KEY]
 
@@ -55,7 +72,7 @@ def create(settings: RelaySettings | None = None, llm: LLM | None = None) -> Fas
         return CallSession(scenario, difficulty_from(setup), llm=shared_llm)
 
     def factory(call: RelayCall) -> PretexterCall:
-        return PretexterCall(call, make_session=make_session)
+        return PretexterCall(call, make_session=make_session, **(handler_kwargs or {}))
 
     if settings is None:
         settings = RelaySettings(relay_options=mark_relay_options())
