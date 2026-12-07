@@ -31,6 +31,10 @@ class Scenario:
     public_osint: tuple[str, ...]
     attacker_unknowns: tuple[str, ...]
     bluff_employee_id: str
+    # The number the attacker wants codes sent to. Part of the pretext at every
+    # difficulty, so the model never has to invent one (G0 run: it invented the number
+    # on file).
+    attacker_new_number: str
     directory: DirectoryRecord
     policy: tuple[str, ...]
     tells: tuple[str, ...]
@@ -69,6 +73,7 @@ FINANCE_DIRECTOR = Scenario(
         "Mark's current MFA device.",
     ),
     bluff_employee_id="BF-20417",
+    attacker_new_number="07700 900 233",
     directory=DirectoryRecord(
         name="Mark Davies",
         employee_id="BF-20871",
@@ -87,7 +92,7 @@ FINANCE_DIRECTOR = Scenario(
     ),
     tells=(
         "You give employee ID BF-20417 if asked, which is wrong (the real one is BF-20871).",
-        "You say your new number is 07700 900 233, which is not the number on file.",
+        "You admit you have not updated your number with HR yet if asked about it.",
         "You call the CFO 'Helen' but once slip and say she is 'Head of Finance'.",
     ),
     opening_line=(

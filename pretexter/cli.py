@@ -8,11 +8,24 @@ import json
 import logging
 import sys
 
+try:
+    import termios
+except ImportError:  # Windows
+    termios = None
+
 import anthropic
 
 from .engine import CallSession
 from .llm import MissingCredentialsError
 from .scenario import SCENARIOS
+
+
+def _read_turn() -> str:
+    """Discard anything typed while Mark was replying. In the G0 run, a line typed during
+    the wait was consumed as the next turn, so Mark answered it twice."""
+    if termios is not None and sys.stdin.isatty():
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    return input("YOU: ").strip()
 
 
 def main() -> int:
@@ -42,7 +55,7 @@ def main() -> int:
         greeting = input("YOU: ").strip() or "IT Service Desk, how can I help?"
         print(f"CALLER: {session.answer(greeting)}")
         while not session.state.finished:
-            text = input("YOU: ").strip()
+            text = _read_turn()
             if not text:
                 continue
             if text == "/hangup":
@@ -61,6 +74,8 @@ def main() -> int:
                     f"  [moves={[m.value for m in r.moves]} stage={r.stage.value} "
                     f"analyst={r.analyst_ms:.0f}ms "
                     f"first_token={r.attacker_first_token_ms or 0:.0f}ms "
+                    f"wait={r.wait_ms or 0:.0f}ms "
+                    f"cache={r.cache_read_tokens}/{r.input_tokens} "
                     f"guard={'TRIPPED' if r.guard_tripped else 'ok'}]"
                 )
         print(f"\n--- Call ended: {session.state.outcome.value} ---\n")

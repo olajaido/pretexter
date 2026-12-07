@@ -53,6 +53,9 @@ class StreamResult:
     stop_reason: str | None
     first_token_ms: float | None
     total_ms: float
+    cache_read_tokens: int = 0
+    input_tokens: int = 0  # uncached input + cache writes + cache reads
+    first_spoken_ms: float | None = None  # set by the engine's clause gate
 
 
 class LLM:
@@ -78,6 +81,9 @@ class LLM:
             max_tokens=4096,
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=messages,
+            # Automatic caching: the breakpoint follows the end of the growing,
+            # append-only history, so each turn reads the previous turn's prefix.
+            cache_control={"type": "ephemeral"},
             output_config={"effort": effort},
             betas=[FALLBACK_BETA],
             fallbacks="default",
@@ -96,8 +102,18 @@ class LLM:
             for b in msg.content
             if b.type in _KEEP_BLOCK_TYPES
         ]
-        log.debug("reply stop=%s first=%.0fms total=%.0fms", msg.stop_reason, first or -1, total)
-        return StreamResult(text, content, msg.stop_reason, first, total)
+        u = msg.usage
+        cache_read = getattr(u, "cache_read_input_tokens", 0) or 0
+        all_in = u.input_tokens + (getattr(u, "cache_creation_input_tokens", 0) or 0) + cache_read
+        log.debug(
+            "reply stop=%s first=%.0fms total=%.0fms cache_read=%d/%d",
+            msg.stop_reason,
+            first or -1,
+            total,
+            cache_read,
+            all_in,
+        )
+        return StreamResult(text, content, msg.stop_reason, first, total, cache_read, all_in)
 
     @_creds_guard
     def parse[T: BaseModel](

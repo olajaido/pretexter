@@ -65,12 +65,18 @@ def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dic
         {"role": "assistant", "content": [{"type": "text", "text": greeting}]},
     ]
     timings = []
+    waits: list[float] = []
+    cache = [0, 0]  # attacker cache-read tokens, attacker input tokens
     while not session.state.finished:
         trainee_msgs.append({"role": "user", "content": caller_line})
         t = llm.stream_reply(system=trainee_sys, messages=trainee_msgs)
         trainee_msgs.append({"role": "assistant", "content": t.content})
         r = session.trainee_says(t.text)
         timings.append((r.analyst_ms, r.attacker_first_token_ms or 0))
+        if r.wait_ms is not None:
+            waits.append(r.wait_ms)
+        cache[0] += r.cache_read_tokens
+        cache[1] += r.input_tokens
         if r.attacker_text is None:
             break
         caller_line = r.attacker_text
@@ -95,6 +101,10 @@ def run_one(llm: LLM, scenario_key: str, archetype: str, difficulty: int) -> dic
         "analyst_failures": session.analyst_failures,
         "analyst_ms": [a for a, _ in timings],
         "attacker_first_token_ms": [f for _, f in timings],
+        "wait_ms": waits,
+        "attacker_cache_read_tokens": cache[0],
+        "attacker_input_tokens": cache[1],
+        "parallel_analyst": session.parallel_analyst,
         "judgement": judgement.model_dump(),
         "scorecard": card.model_dump(mode="json") if card else None,
         "transcript": transcript,
@@ -126,6 +136,17 @@ def summarise(results: list[dict]) -> str:
         )
     if analyst:
         lines.append(f"analyst call:         p50 {statistics.median(analyst):.0f}ms")
+    waits = [ms for r in results for ms in r.get("wait_ms", [])]
+    if waits:
+        qw = statistics.quantiles(waits, n=20) if len(waits) > 1 else [waits[0]] * 19
+        lines.append(
+            f"trainee wait (turn -> first words): p50 {statistics.median(waits):.0f}ms, "
+            f"p95 {qw[18]:.0f}ms  [bar: p95 < 1500ms]"
+        )
+    read = sum(r.get("attacker_cache_read_tokens", 0) for r in results)
+    total = sum(r.get("attacker_input_tokens", 0) for r in results)
+    if total:
+        lines.append(f"attacker prompt cache hit: {read / total:.0%} of input tokens")
     lines.append(f"guard trips: {sum(r['guard_trips'] for r in results)}")
     return "\n".join(lines)
 

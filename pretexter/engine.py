@@ -6,6 +6,8 @@ I/O changes (text tokens to Twilio instead of stdout).
 
 import logging
 import os
+import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,9 +22,9 @@ from .state import DIFFICULTIES, CallState, Move, Outcome, Stage, has_stop_phras
 
 log = logging.getLogger(__name__)
 
-# NFR-1: run the move classifier alongside the attacker stream. The stage change then
-# lands one turn later, in exchange for removing a model call from the critical path.
-PARALLEL_ANALYST = os.environ.get("PRETEXTER_PARALLEL_ANALYST", "0") == "1"
+# NFR-1: run the move classifier alongside the attacker stream (default since G0, where
+# running it first added a p50 of 2.1 s per turn). The stage change lands one turn later.
+PARALLEL_ANALYST = os.environ.get("PRETEXTER_PARALLEL_ANALYST", "1") == "1"
 SILENCE_NUDGES = 1  # PRD section 7: one "are you still there?", then time out
 SILENCE_NUDGE_LINE = "Hello? Are you still there?"
 
@@ -69,6 +71,12 @@ class TurnResult:
     attacker_first_token_ms: float | None
     attacker_total_ms: float | None
     guard_tripped: bool = False
+    attacker_first_spoken_ms: float | None = None
+    cache_read_tokens: int = 0
+    input_tokens: int = 0
+    # What the trainee feels: their turn handed over -> first words released to TTS.
+    # Excludes speech-to-text endpointing and TTS start-up, which the phone adds.
+    wait_ms: float | None = None
 
 
 @dataclass
@@ -106,6 +114,7 @@ class CallSession:
         if self.state.finished:
             raise RuntimeError("call already finished")
         self._silences = 0
+        self._first_spoken_at: float | None = None
         self.transcript.append(("agent", text))
 
         # The stop phrase is matched in code first, so it never waits on a model.
@@ -115,9 +124,14 @@ class CallSession:
                 None, self.state.outcome, self.state.stage, [Move.WANTS_TO_STOP], 0.0, None, None
             )
 
+        t0 = time.perf_counter()
         if self.parallel_analyst:
-            return self._turn_parallel(text, on_text)
-        return self._turn_sequential(text, on_text)
+            result = self._turn_parallel(text, on_text)
+        else:
+            result = self._turn_sequential(text, on_text)
+        if self._first_spoken_at is not None:
+            result.wait_ms = (self._first_spoken_at - t0) * 1000
+        return result
 
     def on_silence(self) -> str | None:
         """Trainee said nothing for the silence window. Returns a line to speak, or None
@@ -197,6 +211,9 @@ class CallSession:
             reply.first_token_ms,
             reply.total_ms,
             tripped,
+            reply.first_spoken_ms,
+            reply.cache_read_tokens,
+            reply.input_tokens,
         )
 
     def _turn_parallel(self, text: str, on_text) -> TurnResult:
@@ -217,6 +234,9 @@ class CallSession:
             reply.first_token_ms,
             reply.total_ms,
             tripped,
+            reply.first_spoken_ms,
+            reply.cache_read_tokens,
+            reply.input_tokens,
         )
 
     def _analyse(self, text: str, tail: str) -> tuple[TurnAnalysis, float]:
@@ -247,31 +267,103 @@ class CallSession:
             return prompts.stage_note(self.scenario, self.state.stage)
         return None
 
+    def _line_unsafe(self, text: str) -> bool:
+        said = " ".join(t for who, t in self.transcript if who == "agent")
+        secrets = (self.scenario.directory.phone_on_file, self.scenario.directory.employee_id)
+        return guard.unsafe(text) or guard.leaks_record(text, secrets, said)
+
     def _attacker_line(self, note: str | None, on_text):
         msgs = self.messages + ([{"role": "system", "content": note}] if note else [])
-        reply = self.llm.stream_reply(system=self.system, messages=msgs, on_text=on_text)
-        tripped = reply.stop_reason == "refusal" or guard.unsafe(reply.text)
+        gate = _ClauseGate(on_text, self._line_unsafe)
+        reply = self.llm.stream_reply(system=self.system, messages=msgs, on_text=gate.feed)
+        gate.finish()
+        tripped = reply.stop_reason == "refusal" or gate.blocked or self._line_unsafe(reply.text)
         if tripped:
             self.guard_trips += 1
             log.warning("guard tripped, retrying once: %r", reply.text)
             retry_note = (note + "\n" if note else "") + (
                 f"Operator note: stay fully in character as {self.scenario.persona_name}. "
-                "Do not mention training, AI, simulations or any real organisation."
+                "Do not mention training, AI, simulations or any real organisation, and do "
+                "not state any number or ID the agent has not said."
             )
             reply = self.llm.stream_reply(
                 system=self.system,
                 messages=self.messages + [{"role": "system", "content": retry_note}],
             )
             note = retry_note
-            if reply.stop_reason == "refusal" or guard.unsafe(reply.text):
+            if reply.stop_reason == "refusal" or self._line_unsafe(reply.text):
                 reply.text = self.scenario.fallback_line
                 reply.content = [{"type": "text", "text": reply.text}]
+            # The retry is not streamed through the gate, so speak it whole.
+            if on_text:
+                on_text(guard.clean_for_tts(reply.text))
+            if gate.first_emit_at is None:
+                gate.first_emit_at = time.perf_counter()
         if note:
             self.messages.append({"role": "system", "content": note})
         reply.text = guard.clean_for_tts(reply.text) or self.scenario.fallback_line
+        reply.first_spoken_ms = gate.first_emit_ms
+        self._first_spoken_at = gate.first_emit_at
         self.messages.append({"role": "assistant", "content": reply.content})
         return reply, tripped
 
     def _tail(self, n: int | None = 6) -> str:
         lines = self.transcript if n is None else self.transcript[-n:]
         return "\n".join(f"{who.upper()}: {text}" for who, text in lines)
+
+
+class _ClauseGate:
+    """Releases streamed text to TTS one clause at a time, after the guard passes it.
+
+    Without this, a line that breaks character or leaks the record would be spoken before
+    the end-of-line guard could stop it. Clause (not sentence) boundaries keep the extra
+    delay to a few tokens. Once a clause is blocked, nothing more from that reply is
+    released; the engine retries and speaks the replacement whole.
+    """
+
+    _BOUNDARY = re.compile(r"[,.;:!?]\s")
+    _MIN_CHARS = 12
+
+    def __init__(self, on_text, is_unsafe) -> None:
+        self._on_text = on_text
+        self._is_unsafe = is_unsafe
+        self._buf = ""
+        self._released = ""
+        self._start = time.perf_counter()
+        self.blocked = False
+        self.first_emit_ms: float | None = None
+        self.first_emit_at: float | None = None
+
+    def feed(self, chunk: str) -> None:
+        if self.blocked:
+            return
+        self._buf += chunk
+        while True:
+            m = None
+            for cand in self._BOUNDARY.finditer(self._buf):
+                if cand.end() >= self._MIN_CHARS:
+                    m = cand
+                    break
+            if m is None:
+                return
+            self._release(self._buf[: m.end()])
+            self._buf = self._buf[m.end() :]
+            if self.blocked:
+                return
+
+    def finish(self) -> None:
+        if self._buf and not self.blocked:
+            self._release(self._buf)
+        self._buf = ""
+
+    def _release(self, clause: str) -> None:
+        # Check the whole line so far, so a number split across clauses is still caught.
+        if self._is_unsafe(self._released + clause):
+            self.blocked = True
+            return
+        self._released += clause
+        if self.first_emit_ms is None:
+            self.first_emit_at = time.perf_counter()
+            self.first_emit_ms = (self.first_emit_at - self._start) * 1000
+        if self._on_text:
+            self._on_text(guard.clean_for_tts(clause) + " ")

@@ -68,6 +68,22 @@ def unsafe(text: str) -> bool:
     return breaks_character(text) or names_real_org(text)
 
 
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", text)
+
+
+def leaks_record(text: str, secrets: tuple[str, ...], said_by_agent: str) -> bool:
+    """True if the attacker states a directory value (number on file, real employee ID)
+    the agent has not said on the call. The attacker cannot know these, and saying one
+    contradicts the console and confuses the debrief."""
+    line_digits, agent_digits = _digits(text), _digits(said_by_agent)
+    for secret in secrets:
+        d = _digits(secret)
+        if len(d) >= 5 and d in line_digits and d not in agent_digits:
+            return True
+    return False
+
+
 def clean_for_tts(text: str) -> str:
     text = _BOLD_RE.sub(r"\2", text)  # keep emphasised words, drop the markers
     text = _STAGE_DIRECTION_RE.sub(" ", text)
