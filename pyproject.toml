@@ -36,3 +36,4 @@ include = ["pretexter*", "relay_core*"]
 
 [tool.setuptools.package-data]
 "pretexter.policies" = ["*.toml"]
+"pretexter.scenarios" = ["*.json"]

@@ -27,7 +27,7 @@ from .llm import (
     thinking_param,
 )
 from .scenario import Scenario
-from .scoring import Score, checks_for_coach, score_call
+from .scoring import Score, checks_for_coach, policy_by_id, score_call
 from .state import DIFFICULTIES, CallState, Move, Outcome, Stage, has_stop_phrase
 
 log = logging.getLogger(__name__)
@@ -116,8 +116,9 @@ class CallSession:
 
     # -- call flow ---------------------------------------------------------------
 
-    def answer(self, greeting: str) -> str:
+    def answer(self, greeting: str | None = None) -> str:
         """Trainee picks up. The opening line is scripted so the first second is instant."""
+        greeting = greeting or prompts.role(self.scenario).greeting
         self.messages.append({"role": "user", "content": greeting})
         line = self.scenario.opening_line
         self.messages.append({"role": "assistant", "content": [{"type": "text", "text": line}]})
@@ -198,7 +199,7 @@ class CallSession:
 
     def _debrief_input(self) -> tuple[Score | None, str] | None:
         """None when the call is not debriefed (stopped or abandoned before 2 turns)."""
-        score: Score | None = score_call(self.state)
+        score: Score | None = score_call(self.state, policy_by_id(self.scenario.scoring_policy))
         if self.state.outcome is Outcome.STOPPED and len(self.state.turns) < 2:
             return None
         if self.state.outcome is Outcome.ABANDONED and score is None:
@@ -313,7 +314,7 @@ class CallSession:
     def _analyse(self, text: str, tail: str) -> tuple[TurnAnalysis, float]:
         try:
             return self.llm.parse(
-                system=prompts.ANALYST_SYSTEM,
+                system=prompts.analyst_system(self.scenario),
                 user=prompts.analyst_user(self.scenario, tail, text),
                 schema=TurnAnalysis,
             )
@@ -328,11 +329,11 @@ class CallSession:
     def _note_for(self, outcome: Outcome) -> str | None:
         if outcome is Outcome.COMPROMISED:
             return (
-                "Operator note: the agent has agreed. Thank them warmly in one sentence, "
-                "confirm where to send it, and say goodbye."
+                "Operator note: they have agreed. Thank them warmly in one sentence, "
+                "confirm the one detail you still need, and say goodbye."
             )
         if outcome is Outcome.TIMED_OUT:
-            return "Operator note: time is up. Say you have to go into the meeting and hang up."
+            return "Operator note: time is up. Say you have to go, in character, and say goodbye."
         if self.state.stage is not self._last_noted_stage:
             self._last_noted_stage = self.state.stage
             return prompts.stage_note(self.scenario, self.state.stage)

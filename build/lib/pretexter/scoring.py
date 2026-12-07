@@ -183,15 +183,48 @@ def parse_policy(raw: dict) -> Policy:
     )
 
 
+POLICY_DIR_ENV = "PRETEXTER_POLICY_DIR"
+DEFAULT_POLICY_ID = "pretexter-default"
+
+
 @lru_cache(maxsize=8)
 def load_policy(path: str | None = None) -> Policy:
     """Load the policy at `path`, else $PRETEXTER_POLICY, else the bundled default."""
     path = path or os.environ.get(POLICY_ENV)
     if path:
-        text = Path(path).read_text(encoding="utf-8")
-    else:
-        text = resources.files("pretexter.policies").joinpath("default.toml").read_text("utf-8")
-    return parse_policy(tomllib.loads(text))
+        return parse_policy(tomllib.loads(Path(path).read_text(encoding="utf-8")))
+    return policy_by_id(DEFAULT_POLICY_ID)
+
+
+@lru_cache(maxsize=4)
+def _policy_registry(extra_dir: str | None, override: str | None) -> dict[str, Policy]:
+    texts = [
+        p.read_text("utf-8")
+        for p in resources.files("pretexter.policies").iterdir()
+        if p.name.endswith(".toml")
+    ]
+    if extra_dir:
+        texts += [p.read_text("utf-8") for p in sorted(Path(extra_dir).glob("*.toml"))]
+    if override:
+        texts.append(Path(override).read_text("utf-8"))
+    reg: dict[str, Policy] = {}
+    for text in texts:  # later files win: an org file can replace a built-in by id
+        pol = parse_policy(tomllib.loads(text))
+        reg[pol.id] = pol
+    return reg
+
+
+def policy_by_id(policy_id: str) -> Policy:
+    """Built-in policies, plus *.toml in $PRETEXTER_POLICY_DIR, plus $PRETEXTER_POLICY."""
+    reg = _policy_registry(os.environ.get(POLICY_DIR_ENV), os.environ.get(POLICY_ENV))
+    if policy_id not in reg:
+        raise PolicyError(f"unknown scoring policy '{policy_id}'. Known: {', '.join(reg)}")
+    return reg[policy_id]
+
+
+def clear_policy_cache() -> None:
+    load_policy.cache_clear()
+    _policy_registry.cache_clear()
 
 
 # -- scoring -----------------------------------------------------------------------------

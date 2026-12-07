@@ -27,5 +27,8 @@ real line. Both are front-loaded into weeks 1 and 2.
 ## Week 2 progress (started early, 7 Dec)
 - [x] Call handler with filler, barge-in, silence, stop phrase, coach hand-over; 8 offline tests
 - [x] Vendor shared core v0.1.0; wire handler factory (`pretexter/server.py`); end-to-end WebSocket tests
-- [ ] Local run through a tunnel with a real Twilio number
-- [ ] First real call (needs Twilio upgrade and a number)
+- [x] Local run through a tunnel with a real Twilio number
+- [x] First real call; call 3 ran end to end with the spoken coach (7 Dec)
+- [x] Cited scoring policy (D7)
+- [x] Five scenarios as validated JSON packs, keypad menu, role-reversed employee scenario (D8)
+- [ ] G0 sim gate for each new scenario (`simulate --scenario <key> --runs 5`, user's key)

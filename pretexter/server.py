@@ -18,13 +18,15 @@ from relay_core import RelayCall, RelaySettings, create_app
 
 from .engine import CallSession
 from .llm import LLM
-from .scenario import SCENARIOS
-from .voice import PretexterCall
+from .scenario import ScenarioError, load_registry
+from .scoring import policy_by_id
+from .voice import MenuItem, PretexterCall
 
 log = logging.getLogger(__name__)
 
-# The scenario is fixed server-side (abuse control S2): nothing a caller sends picks it.
-SCENARIO_KEY = os.environ.get("PRETEXTER_SCENARIO", "finance-director-mfa")
+# Abuse control S2: callers can only choose among packs loaded on the server, never send one.
+# PRETEXTER_SCENARIO fixes the scenario (no menu); unset, callers pick from a keypad menu.
+SCENARIO_ENV = "PRETEXTER_SCENARIO"
 DEFAULT_DIFFICULTY = int(os.environ.get("PRETEXTER_DIFFICULTY", "2"))
 
 
@@ -63,16 +65,32 @@ def create(
     settings: RelaySettings | None = None,
     llm: LLM | None = None,
     handler_kwargs: dict[str, Any] | None = None,
+    scenario_key: str | None = None,
 ) -> FastAPI:
+    """`scenario_key` (or $PRETEXTER_SCENARIO) fixes the scenario; otherwise callers get a
+    menu of every loaded pack. Packs and their scoring policies are validated here, at
+    start-up, so a bad custom pack stops the server rather than a call."""
     _configure_logging()
     shared_llm = llm or LLM()
-    scenario = SCENARIOS[SCENARIO_KEY]
+    registry = load_registry()
+    for s in registry.values():
+        policy_by_id(s.scoring_policy)
+    fixed = scenario_key or os.environ.get(SCENARIO_ENV)
+    if fixed and fixed not in registry:
+        raise ScenarioError(SCENARIO_ENV, [f"unknown scenario '{fixed}'"])
+    menu = (
+        ()
+        if fixed or len(registry) == 1
+        else tuple(MenuItem(s.key, s.menu_label) for s in registry.values())
+    )
+    default_key = fixed or next(iter(registry))
+    log.info("scenarios: %s (%s)", ", ".join(registry), f"fixed {fixed}" if fixed else "menu")
 
-    def make_session(setup: dict[str, Any]) -> CallSession:
-        return CallSession(scenario, difficulty_from(setup), llm=shared_llm)
+    def make_session(setup: dict[str, Any], key: str | None) -> CallSession:
+        return CallSession(registry[key or default_key], difficulty_from(setup), llm=shared_llm)
 
     def factory(call: RelayCall) -> PretexterCall:
-        return PretexterCall(call, make_session=make_session, **(handler_kwargs or {}))
+        return PretexterCall(call, make_session=make_session, menu=menu, **(handler_kwargs or {}))
 
     if settings is None:
         settings = RelaySettings(relay_options=mark_relay_options())

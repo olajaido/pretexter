@@ -1,7 +1,8 @@
 # Pretexter
 
 An AI social engineer phones your IT help desk and asks for a password or MFA reset. The trainee
-is the help desk agent. Code escalates the pressure; the moment the call ends, a coach explains a
+is the help desk agent (four scenarios), or an employee called by fake IT support (one). Teams
+can add their own scenario packs ([docs/scenarios.md](docs/scenarios.md)). Code escalates the pressure; the moment the call ends, a coach explains a
 score computed against the verification policy. Twilio Voice AI Hackathon entry, Apache-2.0.
 
 Status: text prototype (below). Voice build in progress; see [docs/plan.md](docs/plan.md),
@@ -29,7 +30,8 @@ and `.example` domains.
 
 | File | What it does |
 |---|---|
-| `pretexter/scenario.py` | Scenario data: persona, pretext, public OSINT, planted tells, the real directory record, policy |
+| `pretexter/scenario.py`, `pretexter/scenarios/*.json` | Scenario packs (persona, pretext, OSINT, tells, directory record, policy), loader and `validate`/`schema`/`list` commands |
+| `pretexter/pack_safety.py` | Rules every pack must pass: fictional numbers and domains, deny list, injection screen |
 | `pretexter/state.py` | Deterministic escalation state machine (rapport → urgency → authority → frustration → last ditch → give up) and outcomes |
 | `pretexter/prompts.py` | Attacker, analyst (move classifier), coach and simulated-trainee prompts |
 | `pretexter/guard.py` | Character-break detector, real-organisation deny list (S1) and TTS clean-up for every attacker line |
@@ -46,7 +48,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 ant auth login        # or: export ANTHROPIC_API_KEY=... (never commit it)
 
-pytest                # 30 offline tests, no API calls
+pytest                # offline tests, no API calls
 python -m pretexter.cli --difficulty 2 --timings
 python -m pretexter.simulate --runs 2 --difficulty 2   # about 8 calls, 4 archetypes
 ```

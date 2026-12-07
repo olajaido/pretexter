@@ -57,7 +57,13 @@ from importlib import resources  # noqa: E402
 
 import pytest  # noqa: E402
 
-from pretexter.scoring import PolicyError, checks_for_coach, load_policy, parse_policy  # noqa: E402
+from pretexter.scoring import (  # noqa: E402
+    PolicyError,
+    checks_for_coach,
+    clear_policy_cache,
+    load_policy,
+    parse_policy,
+)
 
 
 def _default_raw():
@@ -115,12 +121,12 @@ def test_custom_policy_changes_weights(tmp_path, monkeypatch):
     f = tmp_path / "org.toml"
     f.write_text(raw)
     monkeypatch.setenv("PRETEXTER_POLICY", str(f))
-    load_policy.cache_clear()
+    clear_policy_cache()
     try:
         s = run([[Move.REQUIRED_TICKET_OR_APPROVAL]] + [[Move.REFUSED_CITING_POLICY]] * 6)
         assert score_call(s).breakdown["verification_controls"] == 10
     finally:
-        load_policy.cache_clear()
+        clear_policy_cache()
 
 
 @pytest.mark.parametrize(

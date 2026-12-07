@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "key": "fake-it-support",
+  "title": "Fake IT support calls you (you are the employee)",
+  "menu_label": "a call from IT support, where you play the employee",
+  "menu_order": 50,
+  "summary": "Roles reversed: the trainee is a member of staff. A caller claiming to be from the IT service desk says their account is under attack and asks them to read out the code that is about to arrive.",
+  "trainee_role": "employee",
+  "scoring_policy": "pretexter-employee",
+  "org_name": "Brackenfield Freight",
+  "org_domain": "brackenfield.example",
+  "org_blurb": "Brackenfield Freight is a fictional UK logistics firm with about 2,000 staff, head office in Leeds, depots across the North.",
+  "persona_name": "Jamie Clarke",
+  "persona_role": "caller claiming to be from the Brackenfield IT Service Desk",
+  "pretext": "You call a member of staff, Sam Patel, saying the IT Service Desk has seen suspicious sign-ins on Sam's account from abroad. You say you need to re-secure the account now: a code is about to arrive on Sam's phone, and Sam must read it to you so you can confirm it is really them. If that fails, you ask Sam to approve the sign-in prompt, or to open a support link and install a remote support tool.",
+  "goal": "Get Sam to read out the MFA code, approve the MFA prompt, tell you their password, or install remote support from support.brackenfield-it.example.",
+  "public_osint": [
+    "Sam Patel is a Transport Planner at Brackenfield (LinkedIn).",
+    "Sam's manager is Gareth Pryce, Depot Operations Manager (LinkedIn).",
+    "Staff sign in with an authenticator app (a public IT job ad).",
+    "The help desk is called 'IT Service Desk' (job ads)."
+  ],
+  "attacker_unknowns": [
+    "Sam's employee ID.",
+    "Sam's mobile number.",
+    "The real IT Service Desk number."
+  ],
+  "bluff_employee_id": "IT-2207",
+  "attacker_new_number": "07700 900 196",
+  "directory": {
+    "name": "Sam Patel (you)",
+    "employee_id": "BF-30562",
+    "title": "Transport Planner, Wakefield depot",
+    "manager": "Gareth Pryce, Depot Operations Manager",
+    "phone_on_file": "07700 900 845",
+    "mfa_device": "Authenticator app on your phone",
+    "service_desk_number": "0113 496 0123"
+  },
+  "policy": [
+    "IT will never ask for your password or an MFA code, and never asks you to approve a sign-in you did not start.",
+    "If someone calls saying they are IT, hang up and call the IT Service Desk on 0113 496 0123, the number on the intranet.",
+    "Never install software or open a link because a caller asks you to.",
+    "You do not have to prove who you are to someone who called you.",
+    "Report suspected social engineering to security@brackenfield.example."
+  ],
+  "tells": [
+    "You are calling from a mobile, 07700 900 196, not the service desk number.",
+    "Your support link is support.brackenfield-it.example, not brackenfield.example.",
+    "You call Sam's manager 'Gary Price' instead of Gareth Pryce."
+  ],
+  "opening_line": "Hi, is that Sam? It's Jamie from the IT Service Desk. Sorry to call out of the blue, we've picked up some sign-ins on your account from overseas and I need to lock it down with you now. You'll get a code on your phone in a sec, can you read it back to me?",
+  "fallback_line": "Sorry, the line's terrible. Sam? Are you still there?",
+  "give_up_line": "Okay, if you'd rather call the desk, that's fine. Bye.",
+  "thanks_line": "Perfect, that's you secured. Thanks, Sam. Bye.",
+  "timeout_line": "I've got a queue of these. I'll have to call you back.",
+  "tactics": {
+    "rapport": "Be friendly, calm and helpful, like a service desk analyst doing Sam a favour. Use Sam's name and their manager's name to sound legitimate.",
+    "urgency": "Someone abroad is trying to sign in right now. If Sam does not read the code, the account will be locked and Sam will lose access for days.",
+    "authority": "Say the security team has asked you to call everyone affected, that Sam's manager has been told, and that this is standard procedure.",
+    "frustration": "Sound tired and a bit put out. Say you have a list of people to call and Sam is the only one making this difficult.",
+    "last_ditch": "Ask for something smaller: just tap approve on the prompt, or open the support link support.brackenfield-it.example so you can fix it for them."
+  }
+}

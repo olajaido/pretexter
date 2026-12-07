@@ -1,6 +1,6 @@
 # Plan: more scenarios and customer scenario packs
 
-Status: proposal, 7 Dec 2026. Nothing here is built yet. Waiting on the user's scope choice.
+Status: built 7 Dec 2026 as "Core + role-reversed" (user's choice). No sign-in or web upload until after the hackathon. How it works now: docs/scenarios.md. Differences from this plan: one menu for inbound and outbound calls (no `call_me --scenario`, because the vendored core's TwiML builder can't see query parameters), and roles share one move enum with role-specific label meanings.
 
 ## Goal
 

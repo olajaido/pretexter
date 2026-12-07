@@ -15,6 +15,7 @@ from pretexter.server import create, difficulty_from
 from pretexter.state import Move
 from relay_core import RelaySettings
 
+MARK = "finance-director-mfa"
 FAST = {"speech_chars_per_s": 1e9, "speech_pad_s": 0, "call_log_dir": None}
 TOKEN = "test-auth-token"  # noqa: S105 - a fake token for the signature test only
 
@@ -65,7 +66,7 @@ def recv_until(ws, pred, limit=20):
 
 
 def test_call_over_websocket_opener_then_streamed_reply():
-    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST)
+    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST, scenario_key=MARK)
     with TestClient(app) as client, client.websocket_connect("/relay") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA123", "from": "+15550100"}))
         opener = recv_until(ws, lambda m: m["type"] == "text")
@@ -80,7 +81,7 @@ def test_call_over_websocket_opener_then_streamed_reply():
 
 
 def test_stop_phrase_over_websocket_ends_the_call():
-    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST)
+    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST, scenario_key=MARK)
     with TestClient(app) as client, client.websocket_connect("/relay") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA124"}))
         recv_until(ws, lambda m: m["type"] == "text")
@@ -90,7 +91,7 @@ def test_stop_phrase_over_websocket_ends_the_call():
 
 
 def test_twiml_webhook_rejects_unsigned_and_accepts_signed():
-    app = create(settings(validate_signatures=True), llm=FakeLLM())
+    app = create(settings(validate_signatures=True), llm=FakeLLM(), scenario_key=MARK)
     form = {"CallSid": "CA125", "From": "+15550100"}
     url = "https://example.cloudfront.net/twiml"
     with TestClient(app) as client:
@@ -130,7 +131,7 @@ class FinalTurnLLM(FakeLLM):
 def test_coach_is_heard_after_a_barge_in_on_the_final_turn():
     from pretexter.voice import COACH_BRIDGE
 
-    app = create(settings(), llm=FinalTurnLLM(), handler_kwargs=FAST)
+    app = create(settings(), llm=FinalTurnLLM(), handler_kwargs=FAST, scenario_key=MARK)
     with TestClient(app) as client, client.websocket_connect("/relay") as ws:
         ws.send_text(json.dumps({"type": "setup", "callSid": "CA200"}))
         recv_until(ws, lambda m: m["type"] == "text")
@@ -152,3 +153,17 @@ def test_coach_is_heard_after_a_barge_in_on_the_final_turn():
         assert COACH_BRIDGE in spoken
         assert "COACH: well done." in "".join(spoken)
         assert all(m["interruptible"] is False for m in texts if m["token"] == COACH_BRIDGE)
+
+
+def test_menu_over_websocket_when_no_scenario_is_fixed(monkeypatch):
+    monkeypatch.delenv("PRETEXTER_SCENARIO", raising=False)
+    from pretexter.scenario import builtin
+
+    app = create(settings(), llm=FakeLLM(), handler_kwargs=FAST)
+    with TestClient(app) as client, client.websocket_connect("/relay") as ws:
+        ws.send_text(json.dumps({"type": "setup", "callSid": "CA200"}))
+        menu = recv_until(ws, lambda m: m["type"] == "text")
+        assert "Press 5 for" in menu["token"]
+        ws.send_text(json.dumps({"type": "dtmf", "digit": "3"}))
+        opener = recv_until(ws, lambda m: m["type"] == "text")
+        assert opener["token"] == builtin("contractor-vpn").opening_line

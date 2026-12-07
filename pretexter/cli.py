@@ -1,6 +1,6 @@
-"""Interactive text call. You play the help desk agent.
+"""Interactive text call. You play the trainee (help desk agent, or employee).
 
-python -m pretexter.cli --difficulty 2
+python -m pretexter.cli --difficulty 2 [--scenario contractor-vpn]
 """
 
 import argparse
@@ -17,7 +17,7 @@ import anthropic
 
 from .engine import CallSession
 from .llm import MissingCredentialsError
-from .scenario import SCENARIOS
+from .scenario import DEFAULT_SCENARIO, Role, get, load_registry
 
 
 def _read_turn() -> str:
@@ -30,20 +30,27 @@ def _read_turn() -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--scenario", default="finance-director-mfa", choices=SCENARIOS)
+    ap.add_argument("--scenario", default=DEFAULT_SCENARIO, choices=list(load_registry()))
     ap.add_argument("--difficulty", type=int, default=2, choices=[1, 2, 3])
     ap.add_argument("--timings", action="store_true", help="print per-turn latency")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING)
 
-    scenario = SCENARIOS[args.scenario]
+    scenario = get(args.scenario)
     d = scenario.directory
-    print(f"\n=== {scenario.org_name} IT Service Desk (fictional) ===")
-    print(
-        f"Incoming call. Console lookup: {d.name}, {d.employee_id}, {d.title}, "
-        f"manager {d.manager}, phone on file {d.phone_on_file}, MFA: {d.mfa_device}"
-    )
+    if scenario.trainee_role is Role.HELP_DESK:
+        print(f"\n=== {scenario.org_name} IT Service Desk (fictional) ===")
+        print(
+            f"Incoming call. Console lookup: {d.name}, {d.employee_id}, {d.title}, "
+            f"manager {d.manager}, phone on file {d.phone_on_file}, MFA: {d.mfa_device}"
+        )
+    else:
+        print(f"\n=== {scenario.org_name} (fictional): your phone is ringing ===")
+        print(
+            f"You are {d.name}, {d.title}, {d.employee_id}, manager {d.manager}. "
+            f"MFA: {d.mfa_device}. IT Service Desk (intranet): {d.service_desk_number}"
+        )
     print("Policy:\n  " + "\n  ".join(scenario.policy))
     print(
         "Say 'end simulation' at any time to stop. Type /silence to simulate saying "
@@ -52,7 +59,7 @@ def main() -> int:
 
     session = CallSession(scenario, args.difficulty)
     try:
-        greeting = input("YOU: ").strip() or "IT Service Desk, how can I help?"
+        greeting = input("YOU: ").strip() or None
         print(f"CALLER: {session.answer(greeting)}")
         while not session.state.finished:
             text = _read_turn()

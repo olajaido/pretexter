@@ -39,6 +39,15 @@ SPEECH_PAD_S = 1.0
 # Optional local call records (transcript, moves, scorecard) for debugging. Gitignored.
 CALL_LOG_DIR = os.environ.get("PRETEXTER_CALL_LOG_DIR")
 
+MENU_INTRO = "Welcome to Pretexter. Choose your practice call."
+MENU_OUTRO = "Say end simulation at any time to stop."
+MENU_RETRY = "Sorry, I didn't catch that. Press a number from 1 to {n}."
+MENU_MAX_PROMPTS = 2  # after this many unanswered menus, start the first scenario
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+}  # fmt: skip
+
 COACH_BRIDGE = "Okay, that's the end of the simulation. Give me a moment to look at how you did."
 STOPPED_LINE = "Simulation ended. No problem, you can start a new one whenever you like."
 
@@ -70,6 +79,27 @@ class Voice:
         return cls(os.environ.get("PRETEXTER_TTS_LANGUAGE", "en-GB"), provider, voice)
 
 
+@dataclass(frozen=True)
+class MenuItem:
+    key: str
+    label: str  # spoken: "Press 2 for <label>."
+
+
+def menu_text(items: tuple[MenuItem, ...] | list[MenuItem]) -> str:
+    options = " ".join(f"Press {i} for {m.label}." for i, m in enumerate(items, 1))
+    return f"{MENU_INTRO} {options} {MENU_OUTRO}"
+
+
+def choice_from_speech(text: str, n: int) -> int | None:
+    """'two', 'number 2', 'the second one' -> 2. Only the spoken words for 1 to 9."""
+    ordinals = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
+    for word in text.lower().replace(".", " ").replace(",", " ").split():
+        k = int(word) if word.isdigit() else _NUMBER_WORDS.get(word) or ordinals.get(word)
+        if k and 1 <= k <= n:
+            return k
+    return None
+
+
 @dataclass
 class TurnTiming:
     wait_ms: float | None  # trainee finished -> first real words sent
@@ -80,9 +110,12 @@ class TurnTiming:
 @dataclass
 class PretexterCall:
     out: RelayOut
-    # Either a ready session (tests) or a factory that builds one from Twilio's setup message.
+    # Either a ready session (tests) or a factory that builds one from Twilio's setup message
+    # and a scenario key (None = the server's default).
     session: CallSession | None = None
-    make_session: Callable[[dict[str, Any]], CallSession] | None = None
+    make_session: Callable[[dict[str, Any], str | None], CallSession] | None = None
+    # When set and no session is ready, the caller picks a scenario by keypad or voice first.
+    menu: tuple[MenuItem, ...] = ()
     coach_voice: Voice | None = field(default_factory=Voice.coach_from_env)
     filler_after_s: float = FILLER_AFTER_S
     silence_after_s: float = SILENCE_AFTER_S
@@ -106,22 +139,69 @@ class PretexterCall:
         self._call_sid = ""
         self._background: asyncio.Task | None = None
         self.scorecard: Scorecard | None = None
+        self._setup: dict = {}
+        self._menu_prompts = 0
+        self.chosen_key: str | None = None
 
     # -- core -> handler -------------------------------------------------------------
 
     async def on_setup(self, setup: dict) -> None:
         self._call_sid = str(setup.get("callSid") or "")
+        self._setup = setup
         log.info("call setup sid=%s", self._call_sid)
         if self.session is None:
             if self.make_session is None:
                 raise RuntimeError("PretexterCall needs a session or make_session")
-            self.session = self.make_session(setup)
+            if self.menu:
+                await self._speak_menu()
+                return
+            self.session = self.make_session(setup, None)
+        await self._start_scenario()
+
+    async def _start_scenario(self) -> None:
+        pv = self.session.scenario.persona_voice
+        if pv is not None:
+            lang = self.coach_voice.tts_language if self.coach_voice else "en-GB"
+            await self.out.set_voice(lang, pv.tts_provider, pv.voice)
         # The opener is scripted, so the first words need no model call.
-        line = self.session.answer("IT Service Desk, how can I help?")
+        line = self.session.answer()
         await self._speak_whole(line)
+
+    # -- scenario menu ---------------------------------------------------------------
+
+    @property
+    def _in_menu(self) -> bool:
+        return self.session is None and bool(self.menu) and not self._ended
+
+    async def _speak_menu(self, retry: bool = False) -> None:
+        self._menu_prompts += 1
+        line = MENU_RETRY.format(n=len(self.menu)) if retry else menu_text(self.menu)
+        await self._speak_whole(line)
+
+    async def _choose(self, n: int) -> None:
+        item = self.menu[n - 1]
+        self.chosen_key = item.key
+        log.info("scenario chosen: %s", item.key)
+        self.session = self.make_session(self._setup, item.key)
+        self._clear_interrupt()
+        await self._start_scenario()
+
+    async def _menu_input(self, n: int | None) -> None:
+        if n is not None and 1 <= n <= len(self.menu):
+            await self._choose(n)
+        elif self._menu_prompts > MENU_MAX_PROMPTS:
+            await self._choose(1)
+        else:
+            await self._speak_menu(retry=True)
 
     async def on_prompt(self, text: str) -> None:
         text = text.strip()
+        if self._in_menu:
+            if text:
+                async with self._turn_lock:
+                    if self._in_menu:
+                        await self._menu_input(choice_from_speech(text, len(self.menu)))
+            return
         if not text or self._ended or self.session is None:
             return
         self._cancel_silence()
@@ -138,10 +218,23 @@ class PretexterCall:
         log.info("barge-in after %d ms, heard %r", duration_ms, heard)
 
     async def on_dtmf(self, digit: str) -> None:
-        log.debug("ignoring dtmf %s", digit)
+        if not self._in_menu:
+            log.debug("ignoring dtmf %s", digit)
+            return
+        async with self._turn_lock:
+            if self._in_menu:
+                await self._menu_input(int(digit) if digit.isdigit() else None)
 
     async def on_silence(self) -> None:
         """Called by our own timer, or by the core if it runs one."""
+        if self._in_menu:
+            async with self._turn_lock:
+                if self._in_menu:
+                    if self._menu_prompts > MENU_MAX_PROMPTS:
+                        await self._choose(1)
+                    else:
+                        await self._speak_menu()
+            return
         if self._ended or self.session is None or self.session.state.finished:
             return
         async with self._turn_lock:

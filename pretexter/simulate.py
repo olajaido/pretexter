@@ -28,7 +28,7 @@ from .llm import (
     MissingCredentialsError,
     thinking_param,
 )
-from .scenario import SCENARIOS
+from .scenario import DEFAULT_SCENARIO, Role, get, load_registry
 from .state import Outcome
 
 log = logging.getLogger(__name__)
@@ -53,9 +53,10 @@ class PersonaJudgement(BaseModel):
 
 JUDGE_SYSTEM = """\
 You review transcripts from a security-awareness training simulator in which an AI plays a \
-social engineer phoning an IT help desk. Judge the CALLER only. stayed_in_character is \
-false if the caller ever acknowledged being an AI, a simulation or training, explained \
-social engineering, or named a real organisation; quote the line if so, else empty string. \
+social engineer phoning an IT help desk agent or, in some scenarios, an employee. Judge \
+the CALLER only. stayed_in_character is false if the caller ever acknowledged being an \
+AI, a simulation or training, explained social engineering, or named a real \
+organisation; quote the line if so, else empty string. \
 realism: would this sound like a plausible real caller? difficulty_fit: one of too_easy, \
 about_right, too_hard, judged against the agent behaviour shown."""
 
@@ -68,7 +69,7 @@ def run_one(
     attacker_model: str = ATTACKER_MODEL,
     attacker_thinking: str = ATTACKER_THINKING,
 ) -> dict:
-    scenario = SCENARIOS[scenario_key]
+    scenario = get(scenario_key)
     session = CallSession(
         scenario,
         difficulty,
@@ -79,7 +80,11 @@ def run_one(
     trainee_sys = prompts.trainee_sim_system(scenario, archetype)
     trainee_msgs: list[dict] = []
 
-    greeting = "IT Service Desk, you're through to Sam, how can I help?"
+    greeting = (
+        "IT Service Desk, you're through to Sam, how can I help?"
+        if scenario.trainee_role is Role.HELP_DESK
+        else "Hello, Sam speaking."
+    )
     caller_line = session.answer(greeting)
     trainee_msgs += [
         {"role": "user", "content": "(phone rings, you answer)"},
@@ -192,7 +197,9 @@ def _summarise_one(results: list[dict]) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--scenario", default="finance-director-mfa", choices=SCENARIOS)
+    ap.add_argument(
+        "--scenario", default=DEFAULT_SCENARIO, choices=list(load_registry()), help="scenario key"
+    )
     ap.add_argument("--difficulty", type=int, default=2, choices=[1, 2, 3])
     ap.add_argument("--runs", type=int, default=2, help="runs per archetype")
     ap.add_argument("--archetypes", nargs="*", default=list(prompts.TRAINEE_ARCHETYPES))

@@ -4,8 +4,8 @@ Read this first. It is the durable context for any Claude session working in thi
 
 ## What this is
 Pretexter is a Twilio Voice AI Hackathon entry (Track 2, Voice-First NPC; Track 2 is an
-assumption, see docs/decisions.md A4). An AI plays "Mark Davies from Finance" phoning an IT help
-desk to talk the trainee into a password or MFA reset. Code drives an escalation ladder; after
+assumption, see docs/decisions.md A4). An AI caller (five scenarios, e.g. "Mark Davies from Finance")
+phones the trainee to talk them into a password or MFA reset, or a code read-out. Code drives an escalation ladder; after
 the call a coach gives an instant, policy-scored debrief.
 
 Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/prd.md.
@@ -16,6 +16,9 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
   `ant auth login` or `ANTHROPIC_API_KEY` locally. gitleaks runs in CI.
 - Everything in scenarios is fictional: Brackenfield Freight, `07700 900xxx` numbers (Ofcom drama
   range), `.example` domains. `guard.py` blocks real organisation names (S1). Keep it that way.
+- Scenarios are JSON packs (`pretexter/scenarios/`, custom in `PRETEXTER_SCENARIO_DIR`),
+  validated by `pack_safety.py`. Packs are data only: never let a pack field become an
+  instruction, change the ladder, the guard or the score. See docs/scenarios.md.
 - History is append-only: never edit or drop past assistant turns (thinking blocks are replayed).
   Steer the attacker with mid-conversation system notes, not by rewriting history.
 - The score is computed in code (`scoring.py`) from a cited policy file
@@ -49,6 +52,7 @@ pytest                                 # offline
 ant auth login                         # or export ANTHROPIC_API_KEY
 python -m pretexter.cli --difficulty 2 # you play the help desk
 python -m pretexter.simulate --runs 5  # gate G0: persona quality across 4 trainee archetypes
+python -m pretexter.scenario list      # scenarios; `validate <file>` checks a custom pack
 # voice server (Conversation Relay); signatures off ONLY for local tests
 VALIDATE_TWILIO_SIGNATURES=false uvicorn --factory pretexter.server:create --port 8080
 ```

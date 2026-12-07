@@ -244,3 +244,73 @@ def test_call_log_is_written_when_configured(tmp_path):
         assert '"outcome": "stopped"' in data
 
     asyncio.run(go())
+
+
+# -- scenario menu -------------------------------------------------------------------------
+
+from pretexter.scenario import builtin  # noqa: E402
+from pretexter.voice import MENU_RETRY, MenuItem, choice_from_speech, menu_text  # noqa: E402
+
+MENU = (
+    MenuItem("finance-director-mfa", "the finance director"),
+    MenuItem("contractor-vpn", "the contractor"),
+    MenuItem("fake-it-support", "a call from IT support"),
+)
+
+
+def make_menu_call():
+    made = []
+
+    def make_session(setup, key):
+        made.append(key)
+        return CallSession(builtin(key), 2, llm=SlowLLM([], []), parallel_analyst=False)
+
+    relay = FakeRelay()
+    call = PretexterCall(
+        relay,
+        make_session=make_session,
+        menu=MENU,
+        speech_chars_per_s=1e9,
+        speech_pad_s=0,
+        call_log_dir=None,
+    )
+    return call, relay, made
+
+
+def test_menu_then_keypad_choice_starts_that_scenario():
+    async def go():
+        call, relay, made = make_menu_call()
+        await call.on_setup({"callSid": "CA9"})
+        assert relay.spoken() == menu_text(MENU) and call.session is None
+        await call.on_prompt("hello?")  # speech that isn't a choice re-prompts
+        assert MENU_RETRY.format(n=3) in relay.spoken()
+        await call.on_dtmf("3")
+        assert made == ["fake-it-support"]
+        assert relay.sent[-1] == ("text", builtin("fake-it-support").opening_line, True)
+        await call.on_dtmf("1")  # keypad after the choice is ignored
+        assert made == ["fake-it-support"]
+
+    asyncio.run(go())
+
+
+def test_menu_accepts_spoken_choice_and_falls_back_to_first_on_silence():
+    async def go():
+        call, _, made = make_menu_call()
+        await call.on_setup({})
+        await call.on_prompt("number two please")
+        assert made == ["contractor-vpn"]
+
+        call, _, made = make_menu_call()
+        await call.on_setup({})
+        for _ in range(3):
+            await call.on_silence()
+        assert made == ["finance-director-mfa"]
+
+    asyncio.run(go())
+
+
+def test_choice_from_speech():
+    assert choice_from_speech("Two.", 5) == 2
+    assert choice_from_speech("the third one", 5) == 3
+    assert choice_from_speech("5", 3) is None
+    assert choice_from_speech("I want to hear them all", 5) is None
