@@ -1,19 +1,25 @@
 [project]
 name = "pretexter"
 version = "0.1.0"
-description = "Text-only prototype of Pretexter, a help desk vishing sparring partner"
+description = "Pretexter: an AI social engineer phones your help desk, then a coach debriefs"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
   "anthropic>=2.17,<3",
   "pydantic>=2.13,<3",
+  # relay_core (vendored) runtime
+  "fastapi>=0.165,<1",
+  "uvicorn[standard]>=0.56,<1",
+  "python-multipart>=0.0.34,<0.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.1,<10", "ruff>=0.14"]
+dev = ["pytest>=9.1,<10", "ruff>=0.14", "httpx>=0.29,<1", "twilio>=9.14,<10"]
 
 [tool.ruff]
 line-length = 100
+# Vendored from awaab-line at a tag: linted upstream, never edited here.
+extend-exclude = ["relay_core"]
 target-version = "py312"
 
 [tool.ruff.lint]
@@ -24,4 +30,4 @@ ignore = ["S101"]
 testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
-include = ["pretexter*"]
+include = ["pretexter*", "relay_core*"]

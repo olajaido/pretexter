@@ -25,9 +25,10 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
   else uses `claude-opus-5-5`: classifier at low effort, coach and sim judge at high.
 - Voice: Twilio Conversation Relay over WebSocket, unless a one-day Agent Connect spike shows it
   supports mid-call voice switching and interrupt events.
-- AWS us-east-1. ECS Fargate in private subnets behind an ALB; CloudFront default domain with WAF;
-  ALB only accepts the CloudFront prefix list plus a secret origin header. DynamoDB with TTL for
+- AWS us-east-1. ECS Fargate in private subnets behind an internal ALB, reached through a
+  CloudFront VPC origin (default domain, WAF on the distribution, secret origin header). No public ALB. DynamoDB with TTL for
   call records, CloudWatch for logs, metrics and alarms. GitHub OIDC for deploys (no long-lived keys).
+- Shared core vendored at relay_core v0.1.0 (see relay_core/VERSION; ruff excludes it).
 - Separate repo per hackathon project. The shared voice core (`relay_core/`) and Terraform module
   (`infra/modules/fargate-wss-service/`) are vendored at a tagged version from the Awaab Line
   project. Do not edit vendored code here; change it upstream and re-sync.
@@ -46,6 +47,8 @@ pytest                                 # offline
 ant auth login                         # or export ANTHROPIC_API_KEY
 python -m pretexter.cli --difficulty 2 # you play the help desk
 python -m pretexter.simulate --runs 5  # gate G0: persona quality across 4 trainee archetypes
+# voice server (Conversation Relay); signatures off ONLY for local tests
+VALIDATE_TWILIO_SIGNATURES=false uvicorn --factory pretexter.server:create --port 8080
 ```
 
 ## Where things are

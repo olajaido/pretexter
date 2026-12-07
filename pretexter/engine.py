@@ -176,6 +176,12 @@ class CallSession:
                 self.transcript[i] = ("caller", f"{heard} [cut off]")
                 break
 
+    def close(self) -> None:
+        """Release the classifier thread. Safe to call more than once."""
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None
+
     def hang_up(self) -> None:
         self.state.abandon()
 

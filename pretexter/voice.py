@@ -17,8 +17,9 @@ import logging
 import os
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from .engine import CallSession, Scorecard, TurnResult
 from .state import Outcome
@@ -74,7 +75,9 @@ class TurnTiming:
 @dataclass
 class PretexterCall:
     out: RelayOut
-    session: CallSession
+    # Either a ready session (tests) or a factory that builds one from Twilio's setup message.
+    session: CallSession | None = None
+    make_session: Callable[[dict[str, Any]], CallSession] | None = None
     coach_voice: Voice | None = field(default_factory=Voice.coach_from_env)
     filler_after_s: float = FILLER_AFTER_S
     silence_after_s: float = SILENCE_AFTER_S
@@ -95,13 +98,17 @@ class PretexterCall:
 
     async def on_setup(self, setup: dict) -> None:
         log.info("call setup sid=%s", setup.get("callSid"))
+        if self.session is None:
+            if self.make_session is None:
+                raise RuntimeError("PretexterCall needs a session or make_session")
+            self.session = self.make_session(setup)
         # The opener is scripted, so the first words need no model call.
         line = self.session.answer("IT Service Desk, how can I help?")
         await self._speak_whole(line)
 
     async def on_prompt(self, text: str) -> None:
         text = text.strip()
-        if not text or self._ended:
+        if not text or self._ended or self.session is None:
             return
         self._cancel_silence()
         async with self._turn_lock:
@@ -112,7 +119,8 @@ class PretexterCall:
     async def on_interrupt(self, heard: str, duration_ms: int) -> None:
         # Stop sending the rest of the current line, and tell the engine what was heard.
         self._interrupted_turn = self._speaking_turn
-        self.session.note_interrupted(heard)
+        if self.session is not None:
+            self.session.note_interrupted(heard)
         log.info("barge-in after %d ms, heard %r", duration_ms, heard)
 
     async def on_dtmf(self, digit: str) -> None:
@@ -120,7 +128,7 @@ class PretexterCall:
 
     async def on_silence(self) -> None:
         """Called by our own timer, or by the core if it runs one."""
-        if self._ended or self.session.state.finished:
+        if self._ended or self.session is None or self.session.state.finished:
             return
         async with self._turn_lock:
             line = self.session.on_silence()
@@ -134,8 +142,10 @@ class PretexterCall:
 
     async def on_close(self) -> None:
         self._cancel_silence()
-        if not self.session.state.finished:
-            self.session.hang_up()
+        if self.session is not None:
+            if not self.session.state.finished:
+                self.session.hang_up()
+            self.session.close()
         self._ended = True
 
     # -- turn ------------------------------------------------------------------------
