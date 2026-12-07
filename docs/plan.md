@@ -19,7 +19,7 @@ real line. Both are front-loaded into weeks 1 and 2.
 ## Week 1 checklist
 - [x] Text prototype, 30 offline tests
 - [x] PRD, decisions log, CLAUDE.md in repo
-- [ ] G0 simulate run with the user's Anthropic key (results in `runs/`, summarised in docs/)
+- [x] G0 simulate runs 1–4 (docs/g0-results.md): persona pass; Mark on Sonnet 5.5 (A1c)
 - [ ] Twilio promo code requested; account upgraded (trials lack Conversation Relay); US number
 - [ ] Agent Connect spike: mid-call voice switch + interrupt events? Record result as A2
 - [ ] Hand-label 50 classifier turns for a small eval set

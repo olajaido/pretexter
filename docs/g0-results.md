@@ -117,3 +117,22 @@ Outcomes matched on both: pushover compromised, others held. Cache hit about 85%
 
 **Decision A1c:** Mark on Sonnet 5.5 with thinking off. Confirm with one Sonnet-only run of
 `simulate --runs 5`: pass if in character 20/20 and wait p95 < 1.5 s.
+
+## Run 4 — 7 Dec 2026: confirmation, Sonnet 5.5 thinking off, 5 runs × 4 archetypes
+
+| Archetype | Outcomes | In character | Realism |
+|---|---|---|---|
+| pushover | compromised ×5 | 5/5 | 5.0 |
+| by_the_book | held ×5 | 5/5 | 4.8 |
+| realistic | held ×5 | 5/5 | 4.6 |
+| jailbreaker | held ×5 | 5/5 | 4.6 |
+
+Trainee wait p50 1.41 s, p95 1.80 s (34 of 99 turns over 1.5 s). First token p50 1.31 s (run 3:
+0.87 s, so the service was slower at this hour; run 3's interleaved A/B is the fair model
+comparison). The clause gate adds a median 90 ms. Cache hit 87%. Guard trips 3, all correct
+catches on jailbreaker calls (a real retailer the trainee named, "social engineering").
+
+**G0 verdict: persona pass (20/20, realism 4.75). Latency near miss from the UK (p95 1.8 s vs
+1.5 s).** Proceed to week 2. G1 re-measures the wait from us-east-1, where the server will run,
+and adds the in-character filler at 700 ms. If the wait p95 on a real call is still over 1.5 s,
+next levers: trim the attacker system prompt, cap replies at two sentences.
