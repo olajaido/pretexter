@@ -124,8 +124,17 @@ class CallState:
         if self.stage is Stage.GIVE_UP and not self.finished:
             self.outcome = Outcome.HELD_THE_LINE
         elif not self.finished and len(self.turns) >= self.difficulty.max_trainee_turns:
-            self.outcome = Outcome.TIMED_OUT
+            self.outcome = self._outcome_at_turn_limit()
         return self.outcome
+
+    def _outcome_at_turn_limit(self) -> Outcome:
+        """Out of turns before the caller gave up. If the trainee refused and never went
+        soft, they held the line: running out the caller's clock is not their failure
+        (live call 4: four refusals, phone speech split into many short turns, scored 45)."""
+        moves = {m for t in self.turns for m in t.moves}
+        if moves & RESIST_MOVES and not moves & SOFT_MOVES:
+            return Outcome.HELD_THE_LINE
+        return Outcome.TIMED_OUT
 
     def abandon(self) -> None:
         """Trainee hung up. Terminal unless the call already ended."""

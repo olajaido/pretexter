@@ -167,3 +167,23 @@ def test_menu_over_websocket_when_no_scenario_is_fixed(monkeypatch):
         ws.send_text(json.dumps({"type": "dtmf", "digit": "3"}))
         opener = recv_until(ws, lambda m: m["type"] == "text")
         assert opener["token"] == builtin("contractor-vpn").opening_line
+
+
+def test_turn_detection_is_opt_in_and_validated(monkeypatch):
+    import pytest
+
+    from pretexter.server import mark_relay_options, turn_detection_attrs
+
+    monkeypatch.delenv("PRETEXTER_TURN_DETECTION", raising=False)
+    assert "extra" not in mark_relay_options()
+    monkeypatch.setenv("PRETEXTER_TURN_DETECTION", "true")
+    monkeypatch.setenv("PRETEXTER_TURN_MIN_SILENCE", "600")
+    monkeypatch.setenv("PRETEXTER_SPEECH_TIMEOUT", "2500")
+    assert mark_relay_options()["extra"] == {
+        "turnDetection": "true",
+        "turnMinSilence": "600",
+        "speechTimeout": "2500",
+    }
+    monkeypatch.setenv("PRETEXTER_SPEECH_TIMEOUT", "700")
+    with pytest.raises(ValueError, match="min silence"):
+        turn_detection_attrs()

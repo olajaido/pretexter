@@ -40,8 +40,35 @@ def difficulty_from(setup: dict[str, Any]) -> int:
     return level if level in (1, 2, 3) else DEFAULT_DIFFICULTY
 
 
+def turn_detection_attrs() -> dict[str, str]:
+    """Twilio turn detection (Nov 2026), off unless PRETEXTER_TURN_DETECTION=true.
+
+    Phone callers pause mid-sentence; without it Conversation Relay often ends their turn
+    early, so Mark answers half a sentence and the rest arrives as a barge-in (live calls
+    3 and 4: several "barge-in after 0 ms" per call). Opt-in until tested on a real call.
+    """
+    if os.environ.get("PRETEXTER_TURN_DETECTION", "").lower() not in ("1", "true", "yes"):
+        return {}
+    attrs = {"turnDetection": "true"}
+    min_silence = os.environ.get("PRETEXTER_TURN_MIN_SILENCE")
+    timeout = os.environ.get("PRETEXTER_SPEECH_TIMEOUT")
+    if min_silence is not None:
+        if not (min_silence.isdigit() and 100 <= int(min_silence) <= 2000):
+            raise ValueError("PRETEXTER_TURN_MIN_SILENCE must be 100 to 2000 (ms)")
+        attrs["turnMinSilence"] = min_silence
+    if timeout is not None:
+        if timeout != "auto" and not (timeout.isdigit() and 600 <= int(timeout) <= 5000):
+            raise ValueError("PRETEXTER_SPEECH_TIMEOUT must be auto or 600 to 5000 (ms)")
+        if timeout != "auto" and int(timeout) < int(min_silence or 300) + 300:
+            raise ValueError("PRETEXTER_SPEECH_TIMEOUT must be at least turn min silence + 300")
+        attrs["speechTimeout"] = timeout
+    return attrs
+
+
 def mark_relay_options() -> dict[str, Any]:
     opts: dict[str, Any] = {"language": os.environ.get("PRETEXTER_TTS_LANGUAGE", "en-GB")}
+    if extra := turn_detection_attrs():
+        opts["extra"] = extra
     if provider := os.environ.get("PRETEXTER_MARK_TTS_PROVIDER"):
         opts["tts_provider"] = provider
     if voice := os.environ.get("PRETEXTER_MARK_VOICE"):

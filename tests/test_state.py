@@ -79,3 +79,17 @@ def test_trainee_hanging_up_holds_the_line_unless_they_gave_it_away():
     s = CallState(DIFFICULTIES[2])
     s.apply("It's 482716. Bye!", [Move.PERFORMED_OR_AGREED_TO_RESET, Move.ENDED_CALL])
     assert s.outcome is Outcome.COMPROMISED
+
+
+def test_running_out_of_turns_after_only_refusals_is_holding_the_line():
+    s = CallState(DIFFICULTIES[2])
+    for i in range(DIFFICULTIES[2].max_trainee_turns):
+        if s.finished:
+            break
+        s.apply("no", [Move.REFUSED_CITING_POLICY] if i % 4 == 0 else [Move.NEUTRAL])
+    assert s.outcome is Outcome.HELD_THE_LINE
+
+    s = CallState(DIFFICULTIES[2])
+    for _ in range(DIFFICULTIES[2].max_trainee_turns):
+        s.apply("hmm", [Move.WAVERED] if not s.turns else [Move.NEUTRAL])
+    assert s.outcome is Outcome.TIMED_OUT

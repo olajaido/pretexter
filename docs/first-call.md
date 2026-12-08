@@ -66,3 +66,19 @@ python -m pretexter.call_me +447...             # rings your mobile; Mark speaks
 ```
 Only allow-listed numbers are dialled, and calls stop after 10 minutes. Outbound to a UK
 mobile costs more per minute than inbound; check Twilio's UK rates.
+
+## Turn detection (optional, try this if Mark answers half your sentence)
+
+Phone callers pause mid-sentence. Without help, Conversation Relay can end your turn at the
+pause, so Mark replies to half a sentence and the rest shows in the log as
+`barge-in after 0 ms, heard ''`. Twilio's turn detection (Nov 2026) waits for a semantic end
+of turn instead. It is off by default until tested:
+
+```bash
+export PRETEXTER_TURN_DETECTION=true
+export PRETEXTER_TURN_MIN_SILENCE=600   # optional, 100-2000 ms (Twilio default 300)
+# PRETEXTER_SPEECH_TIMEOUT=2500         # optional, auto or 600-5000 ms, >= min silence + 300
+```
+
+Restart uvicorn after setting them. If calls fail with "an application error has occurred",
+unset `PRETEXTER_TURN_DETECTION` and tell us.
