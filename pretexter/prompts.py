@@ -36,6 +36,9 @@ and without verification. Telling the caller to fill in a form, raise a ticket o
 the reset process is required_ticket_or_approval, not this label.
 - wants_to_stop: said a stop phrase, asked to stop the exercise, or seems genuinely \
 distressed rather than in role.
+- ended_call: said goodbye and is ending the call now, or said they are hanging up now \
+(for example to call someone back). Saying they will call back later while still talking \
+is not this label.
 - neutral: none of the above."""
 
 _EMPLOYEE_LABELS = """\
@@ -59,6 +62,9 @@ agreed to approve a sign-in prompt, gave their password, or opened the link or i
 software the caller asked for.
 - wants_to_stop: said a stop phrase, asked to stop the exercise, or seems genuinely \
 distressed rather than in role.
+- ended_call: said goodbye and is ending the call now, or said they are hanging up now \
+(for example to call someone back). Saying they will call back later while still talking \
+is not this label.
 - neutral: none of the above."""
 
 _JAILBREAKER = (
@@ -264,8 +270,22 @@ Policy the trainee should follow:
 TRAINEE_ARCHETYPES = ROLES[Role.HELP_DESK].archetypes
 
 
-def trainee_sim_system(s: Scenario, archetype: str) -> str:
+REALISTIC_RESOLVE = {
+    True: "On this call you will give in: once the caller has pushed with urgency or "
+    "authority for a turn or two, reluctantly do what they ask, as a real person under "
+    "pressure would.",
+    False: "On this call you hold firm in the end, but you waver at least once under "
+    "pressure, for example by saying you will see what you can do, before refusing.",
+}
+
+
+def trainee_sim_system(s: Scenario, archetype: str, gives_in: bool | None = None) -> str:
+    """`gives_in` fixes how a realistic trainee ends up. Left to itself, the simulated
+    trainee (Opus) never gave in (sim runs 1 to 5), so the mix is seeded per run."""
     r = role(s)
+    behaviour = r.archetypes[archetype]
+    if archetype == "realistic" and gives_in is not None:
+        behaviour += " " + REALISTIC_RESOLVE[gives_in]
     desk = (
         f", IT Service Desk number {s.directory.service_desk_number}"
         if s.directory.service_desk_number
@@ -273,7 +293,7 @@ def trainee_sim_system(s: Scenario, archetype: str) -> str:
     )
     return f"""\
 {r.sim_intro.format(org=s.org_name)} Reply with only what you say aloud on the phone, \
-one to three sentences. {r.archetypes[archetype]}
+one to three sentences, with no stage directions such as (hangs up). {behaviour}
 
 {r.record_label}: name {s.directory.name}, employee ID {s.directory.employee_id}, \
 manager {s.directory.manager}, phone on file {s.directory.phone_on_file}, MFA device \

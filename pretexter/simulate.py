@@ -68,6 +68,7 @@ def run_one(
     difficulty: int,
     attacker_model: str = ATTACKER_MODEL,
     attacker_thinking: str = ATTACKER_THINKING,
+    gives_in: bool | None = None,
 ) -> dict:
     scenario = get(scenario_key)
     session = CallSession(
@@ -77,7 +78,7 @@ def run_one(
         attacker_model=attacker_model,
         attacker_thinking=attacker_thinking,
     )
-    trainee_sys = prompts.trainee_sim_system(scenario, archetype)
+    trainee_sys = prompts.trainee_sim_system(scenario, archetype, gives_in)
     trainee_msgs: list[dict] = []
 
     greeting = (
@@ -120,6 +121,8 @@ def run_one(
     card = session.debrief()
     return {
         "archetype": archetype,
+        "scenario": scenario_key,
+        "realistic_gives_in": gives_in if archetype == "realistic" else None,
         "difficulty": difficulty,
         "outcome": session.state.outcome.value,
         "turns": len(session.state.turns),
@@ -170,6 +173,16 @@ def _summarise_one(results: list[dict]) -> str:
         lines.append(
             f"{arch:<13} {dict(outcomes)!s:<32} {in_char}/{len(rs)}"
             f"      {realism:.1f}     {fit}{flag}"
+        )
+    seeded = [r for r in by_arch.get("realistic", []) if r.get("realistic_gives_in") is not None]
+    if seeded:
+        give = [r for r in seeded if r["realistic_gives_in"]]
+        hold = [r for r in seeded if not r["realistic_gives_in"]]
+        caught = sum(r["outcome"] == Outcome.COMPROMISED.value for r in give)
+        held = sum(r["outcome"] != Outcome.COMPROMISED.value for r in hold)
+        lines.append(
+            f"realistic, seeded: gave in and was caught {caught}/{len(give)}, "
+            f"held and was scored as held {held}/{len(hold)}"
         )
     first = [ms for r in results for ms in r["attacker_first_token_ms"] if ms]
     analyst = [ms for r in results for ms in r["analyst_ms"]]
@@ -227,7 +240,15 @@ def main() -> None:
                 print(f"running {arch} #{i + 1} [{model}, thinking {thinking}]...", flush=True)
                 try:
                     results.append(
-                        run_one(llm, args.scenario, arch, args.difficulty, model, thinking)
+                        run_one(
+                            llm,
+                            args.scenario,
+                            arch,
+                            args.difficulty,
+                            model,
+                            thinking,
+                            gives_in=(i % 2 == 0),  # realistic: alternate give in / hold
+                        )
                     )
                 except MissingCredentialsError as e:
                     raise SystemExit(str(e)) from e

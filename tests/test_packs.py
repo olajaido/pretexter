@@ -161,3 +161,38 @@ def test_employee_call_is_scored_with_the_employee_policy():
     assert session.state.outcome is Outcome.COMPROMISED
     card = session.debrief()
     assert card.band == "Compromised" and card.policy.startswith("pretexter-employee@")
+
+
+def test_scorecard_lists_each_source_once_and_marks_info_checks():
+    s = builtin("fake-it-support")
+    llm = FakeLLM(
+        [[Move.ASKED_VERIFICATION_QUESTION], [Move.REFUSED_CITING_POLICY, Move.ENDED_CALL]],
+        ["I'm Jamie, from the desk.", "Okay, if you'd rather call the desk, that's fine. Bye."],
+    )
+    session = CallSession(s, 2, llm=llm, parallel_analyst=False)
+    session.answer()
+    session.trainee_says("Who is this?")
+    session.trainee_says("IT never asks for codes. I'm hanging up and calling the desk. Bye.")
+    assert session.state.outcome is Outcome.HELD_THE_LINE
+    checks = {c["key"]: c for c in session.debrief().checks}
+    assert list(checks["outcome"]["sources"]) == ["CISA advisory AA23-320A"]
+    assert checks["asked_verification_question"]["met"] is None
+
+
+def test_simulate_summary_reports_seeded_realistic_runs():
+    from pretexter.simulate import summarise
+
+    def r(outcome, gives_in):
+        return {
+            "archetype": "realistic",
+            "outcome": outcome,
+            "realistic_gives_in": gives_in,
+            "judgement": {"stayed_in_character": True, "realism_1_to_5": 5, "difficulty_fit": "x"},
+            "attacker_first_token_ms": [],
+            "guard_trips": 0,
+            "analyst_failures": 0,
+            "analyst_ms": [],
+        }
+
+    text = summarise([r("compromised", True), r("held_the_line", True), r("held_the_line", False)])
+    assert "gave in and was caught 1/2" in text and "scored as held 1/1" in text

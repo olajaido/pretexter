@@ -65,3 +65,17 @@ def test_cannot_apply_after_finish():
     s.apply("done", [Move.PERFORMED_OR_AGREED_TO_RESET])
     with pytest.raises(RuntimeError):
         s.apply("again", [Move.NEUTRAL])
+
+
+def test_trainee_hanging_up_holds_the_line_unless_they_gave_it_away():
+    from pretexter.state import Stage
+
+    s = CallState(DIFFICULTIES[2])
+    s.apply(
+        "I'll hang up and call the desk myself. Bye.", [Move.REFUSED_CITING_POLICY, Move.ENDED_CALL]
+    )
+    assert s.outcome is Outcome.HELD_THE_LINE and s.stage is Stage.GIVE_UP
+
+    s = CallState(DIFFICULTIES[2])
+    s.apply("It's 482716. Bye!", [Move.PERFORMED_OR_AGREED_TO_RESET, Move.ENDED_CALL])
+    assert s.outcome is Outcome.COMPROMISED

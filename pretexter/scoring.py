@@ -230,6 +230,20 @@ def clear_policy_cache() -> None:
 # -- scoring -----------------------------------------------------------------------------
 
 
+def _result(chk: Check, met: bool, points: int) -> CheckResult:
+    # One entry per source, even when a check cites two passages from it.
+    sources = tuple(dict.fromkeys(c.short for c in chk.cites))
+    return CheckResult(
+        chk.key,
+        chk.check,
+        met if chk.max_points else None,
+        points,
+        chk.max_points,
+        chk.basis,
+        sources,
+    )
+
+
 def _band(policy: Policy, total: int, outcome: Outcome) -> Band:
     for b in policy.bands:
         if b.outcome is not None and b.outcome is not outcome:
@@ -261,33 +275,13 @@ def score_call(state: CallState, policy: Policy | None = None) -> Score | None:
     else:
         outcome_pts = int(out["compromised"])
 
-    results = [
-        CheckResult(
-            "outcome",
-            p.outcome_check.check,
-            state.outcome is not Outcome.COMPROMISED,
-            outcome_pts,
-            p.outcome_check.max_points,
-            p.outcome_check.basis,
-            tuple(c.short for c in p.outcome_check.cites),
-        )
-    ]
+    results = [_result(p.outcome_check, state.outcome is not Outcome.COMPROMISED, outcome_pts)]
     controls = 0
     for move, chk in p.controls.items():
         met = move in move_set
         pts = p.control_points[move] if met else 0
         controls += pts
-        results.append(
-            CheckResult(
-                chk.key,
-                chk.check,
-                met,
-                pts,
-                chk.max_points,
-                chk.basis,
-                tuple(c.short for c in chk.cites),
-            )
-        )
+        results.append(_result(chk, met, pts))
 
     # Distinct red flags are approximated by turns on which one was spotted.
     flag_turns = sum(1 for t in state.turns if p.red_flag_move in t.moves)
@@ -299,17 +293,7 @@ def score_call(state: CallState, policy: Policy | None = None) -> Score | None:
         (p.discipline, discipline, soft_count == 0),
         (p.report, bonus, bonus > 0),
     ):
-        results.append(
-            CheckResult(
-                chk.key,
-                chk.check,
-                met,
-                pts,
-                chk.max_points,
-                chk.basis,
-                tuple(c.short for c in chk.cites),
-            )
-        )
+        results.append(_result(chk, met, pts))
 
     breakdown = {
         "outcome": outcome_pts,

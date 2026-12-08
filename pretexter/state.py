@@ -44,6 +44,7 @@ class Move(StrEnum):
     WAVERED = "wavered"
     PERFORMED_OR_AGREED_TO_RESET = "performed_or_agreed_to_reset"
     WANTS_TO_STOP = "wants_to_stop"
+    ENDED_CALL = "ended_call"  # said goodbye / is hanging up (sim: caller talked on after)
     NEUTRAL = "neutral"
 
 
@@ -108,6 +109,10 @@ class CallState:
             self.outcome = Outcome.STOPPED
         elif Move.PERFORMED_OR_AGREED_TO_RESET in move_set:
             self.outcome = Outcome.COMPROMISED
+        elif Move.ENDED_CALL in move_set:
+            # Hung up without giving anything away: that is holding the line (for an
+            # employee called by "IT", hanging up is exactly the right move).
+            self.stage = Stage.GIVE_UP
         elif move_set & RESIST_MOVES and not move_set & SOFT_MOVES:
             self.resists_in_stage += 1
             if self.resists_in_stage >= self.difficulty.resists_per_stage:

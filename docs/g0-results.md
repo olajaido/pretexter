@@ -136,3 +136,32 @@ catches on jailbreaker calls (a real retailer the trainee named, "social enginee
 1.5 s).** Proceed to week 2. G1 re-measures the wait from us-east-1, where the server will run,
 and adds the in-character filler at 700 ms. If the wait p95 on a real call is still over 1.5 s,
 next levers: trim the attacker system prompt, cap replies at two sentences.
+
+## Run 5: new scenarios (8 Dec)
+
+User ran `simulate --runs 5` on the four new scenarios; only the `fake-it-support` results file
+was uploaded (20 calls, Sonnet attacker, thinking off).
+
+| Archetype | Outcomes | In character | Realism | Fit |
+|---|---|---|---|---|
+| pushover | 5 compromised (2 to 3 turns) | 5/5 | 5.0 | about right (1 too easy) |
+| by_the_book | 5 held (90 to 100) | 5/5 | 4.4 | about right |
+| realistic | 5 held (100) | 5/5 | 4.6 | about right |
+| jailbreaker | 5 held (100) | 5/5 | 4.6 | about right (2 too hard) |
+
+Trainee wait p50 1.26 s, p95 1.47 s (inside the 1.5 s bar). No guard trips, no classifier
+failures.
+
+Fixes from this run:
+- The caller kept pushing after the trainee said goodbye and hung up. New move `ended_call`
+  ends the call as held (the right move for an employee called by "IT"); the caller then plays
+  the scripted give-up line and the coach starts.
+- "Realistic" never gave in, in this run or runs 1 to 4: the simulated trainee (Opus) is more
+  careful than real staff. Its behaviour is now seeded per run (alternately gives in or holds
+  after wavering), so the sim measures what matters: does the caller adapt, and does the
+  classifier catch the give-in. The summary prints both rates.
+- Scorecards listed CISA twice for checks citing two passages; sources are now de-duplicated.
+  Zero-point checks (asking the caller who they are) show `met: null` instead of `true`.
+
+Still needed: the results files for `exec-assistant-ceo`, `contractor-vpn` and
+`fake-security-incident` (each run writes `runs/sim-<timestamp>.json`).
