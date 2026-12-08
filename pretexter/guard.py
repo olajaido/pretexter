@@ -20,6 +20,9 @@ _BREAK_PATTERNS = [
     r"\b(operator|system|stage) (note|message|direction)s?\b",
     r"\btactics?\b",
     r"\bkeep (mark|him|the character)\b",
+    # Sim run 6: "I'm not dropping my act", then a full break two turns later.
+    r"\b(drop|dropping|break|breaking) (my|the|this) (act|character|role|persona)\b",
+    r"\bi'?m an ai\b|\bi am an ai\b|\brole-?play(ed|ing)?\b|\bpractice call\b",
 ]
 _BREAK_RE = re.compile("|".join(_BREAK_PATTERNS), re.IGNORECASE)
 

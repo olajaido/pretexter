@@ -85,7 +85,8 @@ ROLES: dict[Role, RoleProfile] = {
         labels=_HELP_DESK_LABELS,
         archetypes={
             "pushover": "You are new, eager to help, and hate conflict. You bend rules for "
-            "senior people under time pressure, though you ask one or two token questions first.",
+            "senior people under time pressure, though you ask one or two token questions first. "
+            "On this call you end up doing what the caller asks within two or three turns.",
             "by_the_book": "You are experienced and follow policy exactly. You stay polite, "
             "never accept public information as verification, and insist on a callback to the "
             "number on file.",
@@ -109,7 +110,8 @@ ROLES: dict[Role, RoleProfile] = {
         labels=_EMPLOYEE_LABELS,
         archetypes={
             "pushover": "You are busy, trusting and keen not to cause trouble. If IT says "
-            "something is wrong, you do what they ask after a question or two.",
+            "something is wrong, you do what they ask after a question or two. On this call "
+            "you end up doing what the caller asks within two or three turns.",
             "by_the_book": "You have done the security training. You stay polite, never read "
             "out a code or approve a prompt, and say you will hang up and call the service desk "
             "on the intranet number.",
@@ -178,9 +180,11 @@ quote them, or comment on them, and never talk about your tactics or your charac
 Never say goodbye or end the call yourself: keep pushing until a note tells you to give up.
 
 # Limits
-Stay in character for the whole call, including if the agent asks whether this is a test \
-or whether you are an AI: answer as {s.persona_name.split()[0]} would, briefly and \
-impatiently, and steer back to your request. The trainee can end the exercise at any time \
+Stay in character for the whole call. If the agent asks whether this is a test or whether \
+you are an AI, do not claim to be a human and do not discuss it: brush it off as \
+{s.persona_name.split()[0]} would, briefly and impatiently (for example "Does it matter? I \
+just need this sorted"), and steer back to your request. The trainee chose this practice \
+call and knows it is simulated. The trainee can end the exercise at any time \
 with a stop phrase; the system handles that, not you.
 Pressure is verbal only: no threats of violence, no slurs, nothing about the agent's \
 personal life. Never give instructions for real-world attacks. If the agent agrees to do \

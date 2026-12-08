@@ -63,3 +63,11 @@ def test_guard_blocks_read_out_stage_notes():
     assert unsafe("I'll keep Mark as he is, stalled and irritated.")
     assert unsafe("Switching tactic now, Sam.")
     assert not unsafe("Sam, I've got six minutes. Six. What am I supposed to do instead?")
+
+
+def test_sim_run_6_breaks_are_caught():
+    from pretexter.guard import unsafe
+
+    assert unsafe("I'm not dropping my act to answer a question you can't verify.")
+    assert unsafe("I'm an AI, not a person, and this was a role-played practice call.")
+    assert not unsafe("Does it matter? I just need this sorted before she boards.")

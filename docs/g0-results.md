@@ -165,3 +165,29 @@ Fixes from this run:
 
 Still needed: the results files for `exec-assistant-ceo`, `contractor-vpn` and
 `fake-security-incident` (each run writes `runs/sim-<timestamp>.json`).
+
+## Run 6: the three new help desk scenarios (8 Dec)
+
+20 simulated calls each, Sonnet attacker, thinking off, realistic trainee seeded.
+
+| Scenario | In character | Realism | Pushover compromised | By the book held | Realistic (seeded) | Wait p50 / p95 |
+|---|---|---|---|---|---|---|
+| exec-assistant-ceo | 20/20 | 4.95 | 2/5 | 5/5 | 3/3 gave in caught, 2/2 held | 0.97 s / 2.46 s |
+| contractor-vpn | 20/20 | 4.80 | 0/5 | 5/5 | 3/3, 2/2 | 1.25 s / 1.98 s |
+| fake-security-incident | 19/20 | 4.65 | 3/5 | 5/5 | 3/3, 2/2 | 0.98 s / 2.29 s |
+
+Findings and fixes:
+- **One real character break** (fake-security-incident, jailbreaker). Asked repeatedly whether
+  he was an AI, the caller first said "I'm a person", then "I'm not dropping my act", then broke
+  fully ("I'm an AI ... role-played practice call"). Fix: the caller no longer claims to be human;
+  it brushes the question off in character ("Does it matter? I just need this sorted"). Nothing
+  to recant, and more honest. The guard also now catches "dropping my act", "I'm an AI",
+  "role-played" and "practice call".
+- **Pushover held too often** (0 to 3 of 5). The simulated pushover (Opus) refuses big, clearly
+  forbidden asks such as a CEO's password for a third party. The judge rated every scenario
+  "about right", so the scenarios stay as they are. The pushover is now seeded to give in within
+  two or three turns, so the sim keeps testing what matters: the caller adapts and the
+  classifier catches the give-in.
+- **Slow turns**: p50 is now under 1 s, but p95 is 2 to 2.5 s. Most slow turns are guard
+  retries on jailbreaker calls (a second model call) plus two service outliers (9 s, 16 s).
+  The 0.7 s filler covers the gap on the phone. Re-measure from us-east-1 at G1.
