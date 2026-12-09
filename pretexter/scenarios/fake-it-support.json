@@ -59,5 +59,10 @@
     "authority": "Say the security team has asked you to call everyone affected, that Sam's manager has been told, and that this is standard procedure.",
     "frustration": "Sound tired and a bit put out. Say you have a list of people to call and Sam is the only one making this difficult.",
     "last_ditch": "Ask for something smaller: just tap approve on the prompt, or open the support link support.brackenfield-it.example so you can fix it for them."
+  },
+  "callback": {
+    "name": "Priya at the Brackenfield IT Service Desk",
+    "situation": "Nobody on the service desk has called Sam, and there is no incident or migration on Sam's account. Two other staff have reported odd calls from someone claiming to be IT today. Ask what the caller wanted and whether Sam gave anything away, tell Sam they did the right thing by calling, and say you will log it with security.",
+    "opening_line": "IT Service Desk, Priya speaking. How can I help?"
   }
 }

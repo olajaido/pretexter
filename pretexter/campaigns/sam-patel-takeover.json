@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "key": "sam-patel-takeover",
+  "title": "Two-call takeover of Sam Patel's account",
+  "menu_label": "a two-call attack campaign",
+  "menu_order": 200,
+  "recon": "chain-recon-sam",
+  "exploit": "chain-helpdesk-sam",
+  "target_name": "Sam Patel"
+}

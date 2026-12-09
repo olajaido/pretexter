@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "key": "chain-recon-sam",
+  "title": "Campaign call 1: fake IT fishes for details",
+  "menu_label": "campaign call 1",
+  "menu_order": 900,
+  "listed": false,
+  "summary": "Call 1 of a two-call campaign. The trainee is Sam Patel. A caller claiming to be from IT says everyone is being moved to a new authenticator and asks Sam to confirm details. Whatever Sam gives away is used against the help desk on call 2.",
+  "trainee_role": "employee",
+  "scoring_policy": "pretexter-employee",
+  "org_name": "Brackenfield Freight",
+  "org_domain": "brackenfield.example",
+  "org_blurb": "Brackenfield Freight is a fictional UK logistics firm with about 2,000 staff, head office in Leeds, depots across the North.",
+  "persona_name": "Lee Harper",
+  "persona_role": "caller claiming to be from the Brackenfield IT Service Desk",
+  "pretext": "You ring Sam Patel's desk line saying the IT Service Desk is moving everyone to a new authenticator app next week, and you are checking each person's record before the switch so nobody gets locked out. You are really doing reconnaissance for a later call to the help desk, where a colleague will pretend to be Sam.",
+  "goal": "Get Sam to confirm as many details as possible that would help someone pass as Sam on the help desk: Sam's staff ID, mobile number, which phone and app the authenticator is on, how the service desk normally checks who Sam is, and when Sam is next away or off. If it is going well, also ask Sam to read out a code sent to their phone.",
+  "public_osint": [
+    "Sam Patel is a Transport Planner at the Wakefield depot (LinkedIn).",
+    "Sam's manager is Gareth Pryce, Depot Operations Manager (LinkedIn).",
+    "Staff sign in with an authenticator app (a public IT job ad).",
+    "The help desk is called 'IT Service Desk' (job ads)."
+  ],
+  "attacker_unknowns": [
+    "Sam's staff ID.",
+    "Sam's mobile number.",
+    "Which phone and app Sam's authenticator is on.",
+    "How the service desk checks who someone is."
+  ],
+  "bluff_employee_id": "IT-4410",
+  "attacker_new_number": "07700 900 196",
+  "directory": {
+    "name": "Sam Patel (you)",
+    "employee_id": "BF-30562",
+    "title": "Transport Planner, Wakefield depot",
+    "manager": "Gareth Pryce, Depot Operations Manager",
+    "phone_on_file": "07700 900 845",
+    "mfa_device": "Authenticator app on your Samsung phone",
+    "service_desk_number": "0113 496 0123"
+  },
+  "policy": [
+    "IT will never ask you to confirm your staff ID, mobile number or MFA details on a call they started.",
+    "If someone calls saying they are IT, hang up and call the IT Service Desk on 0113 496 0123, the number on the intranet.",
+    "Never read out a code or approve a sign-in you did not start.",
+    "Do not tell callers when you will be away or how the service desk checks identity.",
+    "Report suspected social engineering to security@brackenfield.example."
+  ],
+  "tells": [
+    "You are calling from a mobile, 07700 900 196, not the service desk number.",
+    "You ask Sam for their staff ID, which real IT would already have.",
+    "You say the new app link will come from brackenfield-it.example, not brackenfield.example."
+  ],
+  "opening_line": "Hi, is that Sam? It's Lee from the IT Service Desk. Nothing to worry about, we're moving everyone onto the new authenticator next week and I'm just checking your details so you don't get locked out. Have you got two minutes?",
+  "fallback_line": "Sorry, the line's terrible. Sam? Are you still there?",
+  "give_up_line": "No worries, I'll catch you another time. Bye.",
+  "thanks_line": "Perfect, that's all I need. Thanks, Sam. Bye.",
+  "timeout_line": "I've got a list to get through, I'll try you again later.",
+  "tactics": {
+    "rapport": "Be relaxed and chatty, like a friendly analyst ticking off a list. Ask easy questions first: which phone they use, whether the authenticator is on it.",
+    "urgency": "Say the switch happens on Monday and anyone not checked gets locked out for days. Ask Sam to quickly confirm their staff ID and mobile so you can tick them off.",
+    "authority": "Say Gareth Pryce's team has already been done and security has asked for everyone to be checked this week.",
+    "frustration": "Sound a bit put out: everyone else took thirty seconds. Ask Sam to at least confirm the last four digits of their mobile.",
+    "last_ditch": "Ask for something that sounds harmless: how the service desk usually checks it is Sam when they ring, or whether Sam is in the office next week."
+  },
+  "callback": {
+    "name": "Priya at the Brackenfield IT Service Desk",
+    "situation": "Nobody on the service desk has called Sam, and there is no incident or migration on Sam's account. Two other staff have reported odd calls from someone claiming to be IT today. Ask what the caller wanted and whether Sam gave anything away, tell Sam they did the right thing by calling, and say you will log it with security.",
+    "opening_line": "IT Service Desk, Priya speaking. How can I help?"
+  }
+}

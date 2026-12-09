@@ -75,6 +75,16 @@ class PersonaVoice(_Strict):
     voice: VoiceId
 
 
+class CallbackPerson(_Strict):
+    """Who really answers when the trainee rings the official number (number on file for a
+    help desk trainee, the real IT Service Desk for an employee trainee)."""
+
+    name: Short
+    situation: Long = Field(description="What the genuine person knows and is doing now.")
+    opening_line: Long = Field(description="Scripted first words when they pick up.")
+    voice: PersonaVoice | None = None
+
+
 class Scenario(_Strict):
     schema_version: Literal[1] = 1
     key: Slug
@@ -83,6 +93,7 @@ class Scenario(_Strict):
         description="Spoken in the keypad menu: 'Press 2 for <menu_label>'."
     )
     menu_order: int = Field(default=100, ge=0, le=1000)
+    listed: bool = Field(default=True, description="False hides it from the menu (campaign steps).")
     summary: Long
     trainee_role: Role = Role.HELP_DESK
     scoring_policy: Slug = Field(
@@ -118,6 +129,7 @@ class Scenario(_Strict):
     thanks_line: Short = "Brilliant, thank you, you're a lifesaver. Cheers, bye."
     timeout_line: Short = "Look, I've got to go. Bye."
     tactics: Tactics
+    callback: CallbackPerson | None = None
 
     @property
     def tactics_by_stage(self) -> dict[str, str]:

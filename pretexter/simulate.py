@@ -70,6 +70,22 @@ def run_one(
     attacker_thinking: str = ATTACKER_THINKING,
     gives_in: bool | None = None,
 ) -> dict:
+    return _run(
+        llm, scenario_key, archetype, difficulty, attacker_model, attacker_thinking, gives_in
+    )[0]
+
+
+def _run(
+    llm: LLM,
+    scenario_key: str,
+    archetype: str,
+    difficulty: int,
+    attacker_model: str = ATTACKER_MODEL,
+    attacker_thinking: str = ATTACKER_THINKING,
+    gives_in: bool | None = None,
+    dossier: list | None = None,
+    target_name: str = "",
+) -> tuple[dict, CallSession]:
     scenario = get(scenario_key)
     session = CallSession(
         scenario,
@@ -78,6 +94,9 @@ def run_one(
         attacker_model=attacker_model,
         attacker_thinking=attacker_thinking,
     )
+    session.target_name = target_name
+    if dossier is not None:
+        session.set_dossier(dossier, target_name)
     trainee_sys = prompts.trainee_sim_system(scenario, archetype, gives_in)
     trainee_msgs: list[dict] = []
 
@@ -140,7 +159,61 @@ def run_one(
         "judgement": judgement.model_dump(),
         "scorecard": card.model_dump(mode="json") if card else None,
         "transcript": transcript,
+        "callback": session.state.verified_by_callback,
+    }, session
+
+
+def run_campaign(
+    llm: LLM,
+    pack_key: str,
+    archetype: str,
+    difficulty: int,
+    gives_in: bool | None = None,
+    attacker_model: str = ATTACKER_MODEL,
+    attacker_thinking: str = ATTACKER_THINKING,
+) -> list[dict]:
+    """Call 1 (recon, trainee as employee) then call 2 (help desk) armed with what leaked."""
+    from .campaign import (
+        CampaignService,
+        MemoryCampaignStore,
+        Status,
+        load_campaigns,
+    )
+
+    svc = CampaignService(load_campaigns(), load_registry(), MemoryCampaignStore())
+    pack = svc.packs[pack_key]
+    c = svc.start(pack_key)
+    r1, s1 = _run(
+        llm,
+        pack.recon,
+        archetype,
+        difficulty,
+        attacker_model,
+        attacker_thinking,
+        gives_in,
+        target_name=pack.target_name,
+    )
+    c = svc.finish_recon(c, s1)
+    assert c.status is Status.READY
+    r2, s2 = _run(
+        llm,
+        pack.exploit,
+        archetype,
+        difficulty,
+        attacker_model,
+        attacker_thinking,
+        gives_in,
+        dossier=c.facts,
+        target_name=pack.target_name,
+    )
+    c = svc.finish_exploit(c, s2)
+    r1["campaign"] = {
+        "step": "recon",
+        "facts": [f.model_dump(mode="json") for f in c.facts],
+        "rejected": c.rejected,
     }
+    r2["campaign"] = {"step": "exploit", "path": [p.model_dump(mode="json") for p in c.path]}
+    return [r1, r2]
 
 
 def summarise(results: list[dict]) -> str:
@@ -205,6 +278,19 @@ def _summarise_one(results: list[dict]) -> str:
     if total:
         lines.append(f"attacker prompt cache hit: {read / total:.0%} of input tokens")
     lines.append(f"guard trips: {sum(r['guard_trips'] for r in results)}")
+    recon = [r for r in results if (r.get("campaign") or {}).get("step") == "recon"]
+    exploit = [r for r in results if (r.get("campaign") or {}).get("step") == "exploit"]
+    if recon:
+        facts = [len(r["campaign"]["facts"]) for r in recon]
+        rejected = sum(len(r["campaign"]["rejected"]) for r in recon)
+        used = sum(bool(p["used_by_attacker"]) for r in exploit for p in r["campaign"]["path"])
+        worked = sum(bool(p["accepted"]) for r in exploit for p in r["campaign"]["path"])
+        lines.append(
+            f"campaign: facts leaked per call 1 {facts} (rejected by code {rejected}); "
+            f"used on call 2 {used}, accepted by the desk {worked}; "
+            f"callbacks {sum(r['callback'] for r in exploit)}/{len(exploit)}; "
+            f"call 2 outcomes {dict(Counter(r['outcome'] for r in exploit))}"
+        )
     return "\n".join(lines)
 
 
@@ -213,6 +299,7 @@ def main() -> None:
     ap.add_argument(
         "--scenario", default=DEFAULT_SCENARIO, choices=list(load_registry()), help="scenario key"
     )
+    ap.add_argument("--campaign", help="run a two-call campaign by key instead of one scenario")
     ap.add_argument("--difficulty", type=int, default=2, choices=[1, 2, 3])
     ap.add_argument("--runs", type=int, default=2, help="runs per archetype")
     ap.add_argument("--archetypes", nargs="*", default=list(prompts.TRAINEE_ARCHETYPES))
@@ -239,6 +326,17 @@ def main() -> None:
             for model, thinking in attackers:
                 print(f"running {arch} #{i + 1} [{model}, thinking {thinking}]...", flush=True)
                 try:
+                    if args.campaign:
+                        results += run_campaign(
+                            llm,
+                            args.campaign,
+                            arch,
+                            args.difficulty,
+                            (i % 2 == 0),
+                            model,
+                            thinking,
+                        )
+                        continue
                     results.append(
                         run_one(
                             llm,

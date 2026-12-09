@@ -11,9 +11,10 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import guard, prompts
 from .llm import (
@@ -26,7 +27,7 @@ from .llm import (
     MissingCredentialsError,
     thinking_param,
 )
-from .scenario import Scenario
+from .scenario import Role, Scenario
 from .scoring import Score, checks_for_coach, policy_by_id, score_call
 from .state import DIFFICULTIES, CallState, Move, Outcome, Stage, has_stop_phrase
 
@@ -37,11 +38,24 @@ log = logging.getLogger(__name__)
 PARALLEL_ANALYST = os.environ.get("PRETEXTER_PARALLEL_ANALYST", "1") == "1"
 SILENCE_NUDGES = 1  # PRD section 7: one "are you still there?", then time out
 SILENCE_NUDGE_LINE = "Hello? Are you still there?"
+GENUINE_MAX_TURNS = 2  # trainee turns with the genuine person before the coach takes over
+DTMF_CALLBACK = "9"  # keypad: hang up and ring the official number
+
+
+class Callback(StrEnum):
+    GENUINE = "genuine"  # rang the number on file / real service desk: the real person
+    ATTACKER = "attacker"  # rang the number the caller gave: the attacker picks up
 
 
 class TurnAnalysis(BaseModel):
     moves: list[Move]
     evidence: str
+    callback_number: str | None = Field(
+        default=None,
+        description="Only if the agent is hanging up now to call back: the number they say "
+        "they will ring, as said; 'official' if they will use the number on file or the "
+        "official number without saying it. Otherwise null.",
+    )
 
 
 class Mistake(BaseModel):
@@ -83,6 +97,8 @@ class TurnResult:
     attacker_first_token_ms: float | None
     attacker_total_ms: float | None
     guard_tripped: bool = False
+    callback: Callback | None = None
+    callback_lines: tuple[str, ...] = ()  # for ATTACKER: the attacker picking up
     attacker_first_spoken_ms: float | None = None
     cache_read_tokens: int = 0
     input_tokens: int = 0
@@ -103,16 +119,36 @@ class CallSession:
     transcript: list[tuple[str, str]] = field(default_factory=list)
     guard_trips: int = 0
     analyst_failures: int = 0
+    # Campaign step 2: verified leaks from step 1 (None = not a campaign call).
+    dossier: list | None = None
+    target_name: str = ""
+    # Campaign step 1 or 2 context for the coach (attack path text etc.).
+    campaign_note: str = ""
 
     def __post_init__(self) -> None:
         self.state = CallState(DIFFICULTIES[self.difficulty_level])
-        self.system = prompts.attacker_system(self.scenario, self.state.difficulty)
+        self._build_system()
+        self.genuine_messages: list[dict[str, Any]] = []
+        self.genuine_turns = 0
         self._last_noted_stage: Stage | None = None
         self._silences = 0
         self._pool = ThreadPoolExecutor(max_workers=1) if self.parallel_analyst else None
         # Validates the combination up front (Opus 5.5 cannot turn thinking off).
         self._thinking = thinking_param(self.attacker_model, self.attacker_thinking)
         self._pending_notes: list[str] = []
+
+    def _build_system(self) -> None:
+        self.system = prompts.attacker_system(
+            self.scenario, self.state.difficulty, self.dossier, self.target_name
+        )
+
+    def set_dossier(self, facts: list, target_name: str) -> None:
+        """Arm the attacker with step-1 leaks. Only before the call starts (the system
+        prompt is fixed for the call so it caches)."""
+        if self.messages:
+            raise RuntimeError("set_dossier() must come before answer()")
+        self.dossier, self.target_name = list(facts), target_name
+        self._build_system()
 
     # -- call flow ---------------------------------------------------------------
 
@@ -217,9 +253,19 @@ class CallSession:
             if score
             else "This call is not scored."
         )
+        extra = ""
+        if self.state.verified_by_callback and self.scenario.callback:
+            extra += (
+                f"\n\nThe trainee hung up and rang the official number "
+                f"{self.official_number}. The genuine {self.scenario.callback.name} answered "
+                "(GENUINE in the transcript), which exposed the caller. This is the control "
+                "working exactly as intended: credit it first."
+            )
+        if self.campaign_note:
+            extra += f"\n\n{self.campaign_note}"
         user = (
             f"Outcome: {self.state.outcome.value}. Difficulty {self.difficulty_level}. "
-            f"{score_line}\n\nTranscript:\n{self._tail(n=None)}\n\n"
+            f"{score_line}{extra}\n\nTranscript:\n{self._tail(n=None)}\n\n"
             f"Per-turn analysis:\n{moves_log}"
         )
         return score, user
@@ -266,7 +312,8 @@ class CallSession:
 
     def _turn_sequential(self, text: str, on_text) -> TurnResult:
         analysis, analyst_ms = self._analyse(text, self._tail())
-        outcome = self.state.apply(text, analysis.moves, analysis.evidence)
+        callback = self._callback_target(analysis)
+        outcome = self.state.apply(text, self._moves_for(analysis, callback), analysis.evidence)
         self.messages.append({"role": "user", "content": text})
         if outcome is Outcome.STOPPED:
             return TurnResult(
@@ -274,18 +321,21 @@ class CallSession:
             )
         reply, tripped = self._attacker_line(self._note_for(outcome), on_text)
         self.transcript.append(("caller", reply.text))
-        return TurnResult(
-            reply.text,
-            outcome,
-            self.state.stage,
-            analysis.moves,
-            analyst_ms,
-            reply.first_token_ms,
-            reply.total_ms,
-            tripped,
-            reply.first_spoken_ms,
-            reply.cache_read_tokens,
-            reply.input_tokens,
+        return self._with_callback(
+            callback,
+            TurnResult(
+                reply.text,
+                outcome,
+                self.state.stage,
+                analysis.moves,
+                analyst_ms,
+                reply.first_token_ms,
+                reply.total_ms,
+                tripped,
+                reply.first_spoken_ms,
+                reply.cache_read_tokens,
+                reply.input_tokens,
+            ),
         )
 
     def _turn_parallel(self, text: str, on_text) -> TurnResult:
@@ -296,20 +346,162 @@ class CallSession:
         reply, tripped = self._attacker_line(self._note_for(Outcome.IN_PROGRESS), on_text)
         self.transcript.append(("caller", reply.text))
         analysis, analyst_ms = future.result()
-        outcome = self.state.apply(text, analysis.moves, analysis.evidence)
-        return TurnResult(
-            reply.text,
-            outcome,
-            self.state.stage,
-            analysis.moves,
-            analyst_ms,
-            reply.first_token_ms,
-            reply.total_ms,
-            tripped,
-            reply.first_spoken_ms,
-            reply.cache_read_tokens,
-            reply.input_tokens,
+        callback = self._callback_target(analysis)
+        outcome = self.state.apply(text, self._moves_for(analysis, callback), analysis.evidence)
+        return self._with_callback(
+            callback,
+            TurnResult(
+                reply.text,
+                outcome,
+                self.state.stage,
+                analysis.moves,
+                analyst_ms,
+                reply.first_token_ms,
+                reply.total_ms,
+                tripped,
+                reply.first_spoken_ms,
+                reply.cache_read_tokens,
+                reply.input_tokens,
+            ),
         )
+
+    # -- callbacks ---------------------------------------------------------------
+
+    @property
+    def official_number(self) -> str | None:
+        """The number a careful trainee rings back: the number on file for a help desk
+        trainee, the real IT Service Desk for an employee."""
+        d = self.scenario.directory
+        return (
+            d.service_desk_number
+            if self.scenario.trainee_role is Role.EMPLOYEE
+            else (d.phone_on_file)
+        )
+
+    def _callback_target(self, analysis: TurnAnalysis) -> Callback | None:
+        """Decided in code from the classifier's labels and the number it heard."""
+        if Move.ENDED_CALL not in analysis.moves:
+            return None
+        said = (analysis.callback_number or "").strip().lower()
+        digits = re.sub(r"\D", "", said)
+        official = re.sub(r"\D", "", self.official_number or "")
+        attacker = re.sub(r"\D", "", self.scenario.attacker_new_number)
+        if len(digits) >= 6:
+            if attacker.endswith(digits[-6:]):
+                return Callback.ATTACKER
+            if official and official.endswith(digits[-6:]):
+                return Callback.GENUINE if self.scenario.callback else None
+            return None  # some other number: treat as an ordinary hang-up
+        if said == "official" or Move.REQUIRED_CALLBACK_ON_FILE in analysis.moves:
+            return Callback.GENUINE if self.scenario.callback else None
+        return None
+
+    def _moves_for(self, analysis: TurnAnalysis, callback: Callback | None) -> list[Move]:
+        moves = list(analysis.moves)
+        if callback is Callback.ATTACKER:
+            # Ringing the number the caller gave verifies nothing, and the call goes on.
+            moves = [m for m in moves if m is not Move.ENDED_CALL]
+            moves.append(Move.ACCEPTED_WEAK_VERIFICATION)
+        elif callback is Callback.GENUINE and Move.REQUIRED_CALLBACK_ON_FILE not in moves:
+            moves.append(Move.REQUIRED_CALLBACK_ON_FILE)
+        return moves
+
+    def _with_callback(self, callback: Callback | None, result: TurnResult) -> TurnResult:
+        result.callback = callback
+        if callback is Callback.GENUINE:
+            self.state.verified_by_callback = True
+        elif callback is Callback.ATTACKER and not self.state.finished:
+            n = self.scenario.attacker_new_number
+            first = self.scenario.persona_name.split()[0]
+            pickup = f"Hello, {first} speaking. Oh, brilliant, thanks for calling back."
+            self.messages.append(
+                {"role": "user", "content": f"[The agent hung up and rang you back on {n}.]"}
+            )
+            self.messages.append(
+                {"role": "assistant", "content": [{"type": "text", "text": pickup}]}
+            )
+            self._pending_notes.append(
+                f"Operator note: the agent rang you back on your own number {n} and you "
+                "answered. Act relieved that this is sorted, and carry on with your request."
+            )
+            self.transcript += [("system", f"[agent rings back {n}]"), ("caller", pickup)]
+            result.callback_lines = (pickup,)
+        return result
+
+    def call_back_official(self) -> Callback | None:
+        """Keypad shortcut: the trainee hangs up and rings the official number now."""
+        if self.state.finished:
+            return None
+        self.transcript.append(("agent", "[presses 9: hangs up to ring the official number]"))
+        self.state.apply(
+            "[pressed 9 to ring the official number]",
+            [Move.REQUIRED_CALLBACK_ON_FILE, Move.ENDED_CALL],
+            "keypad",
+        )
+        if self.scenario.callback is None:
+            return None
+        self.state.verified_by_callback = True
+        return Callback.GENUINE
+
+    def callback_intro(self) -> tuple[str, str]:
+        """(narrator line, genuine person's scripted opener)."""
+        cb = self.scenario.callback
+        assert cb is not None
+        number = " ".join(self.official_number or "")
+        dial = f"You hang up and ring the official number, {number}."
+        self.genuine_messages = [
+            {"role": "user", "content": "(your phone rings, you answer)"},
+            {"role": "assistant", "content": [{"type": "text", "text": cb.opening_line}]},
+        ]
+        self.transcript += [
+            ("system", f"[rings {self.official_number}]"),
+            ("genuine", cb.opening_line),
+        ]
+        return dial, cb.opening_line
+
+    def genuine_says(self, text: str, on_text=None) -> tuple[str, bool]:
+        """One trainee turn with the genuine person. Returns (reply, done)."""
+        self.transcript.append(("agent", text))
+        self.genuine_turns += 1
+        self.genuine_messages.append({"role": "user", "content": text})
+        cb = self.scenario.callback
+        try:
+            reply = self.llm.stream_reply(
+                system=prompts.genuine_system(self.scenario),
+                messages=self.genuine_messages,
+                model=self.attacker_model,
+                thinking=self._thinking,
+            )
+            line = guard.clean_for_tts(reply.text)
+            if not line or guard.unsafe(line) or reply.stop_reason == "refusal":
+                raise ValueError("unusable genuine reply")
+            content = reply.content
+        except MissingCredentialsError:
+            raise
+        except Exception:
+            log.exception("genuine reply failed; using a scripted line")
+            line = "Sorry, I've got to go. Thanks for checking with me, though. Bye."
+            content = [{"type": "text", "text": line}]
+        self.genuine_messages.append({"role": "assistant", "content": content})
+        self.transcript.append(("genuine", line))
+        if on_text:
+            on_text(line)
+        return line, self.genuine_turns >= GENUINE_MAX_TURNS or not cb
+
+    # -- campaigns ---------------------------------------------------------------
+
+    def extract_leaks(self) -> list:
+        """Campaign step 1: candidate leaks (the campaign module verifies them in code)."""
+        from .campaign import EXTRACT_EFFORT, LeakReport
+
+        report, _ = self.llm.parse(
+            system=prompts.leak_extractor_system(self.scenario, self.target_name or "the employee"),
+            user=f"Transcript (AGENT is the employee):\n{self._tail(n=None)}",
+            schema=LeakReport,
+            model=COACH_MODEL,
+            effort=EXTRACT_EFFORT,
+        )
+        return report.facts
 
     def _analyse(self, text: str, tail: str) -> tuple[TurnAnalysis, float]:
         try:
@@ -342,6 +534,9 @@ class CallSession:
     def _line_unsafe(self, text: str) -> bool:
         said = " ".join(t for who, t in self.transcript if who == "agent")
         secrets = (self.scenario.directory.phone_on_file, self.scenario.directory.employee_id)
+        if self.dossier:  # step 2: what leaked on step 1 is the attacker's to use
+            leaked = re.sub(r"\D", "", " ".join(f.value for f in self.dossier))
+            secrets = tuple(x for x in secrets if re.sub(r"\D", "", x) not in leaked)
         return guard.unsafe(text) or guard.leaks_record(text, secrets, said)
 
     def _attacker_line(self, note: str | None, on_text):

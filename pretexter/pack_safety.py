@@ -80,7 +80,7 @@ def _strings(obj, path: str = ""):
 def check(s: Scenario) -> list[str]:
     problems: list[str] = []
     for path, text in _strings(s.model_dump(mode="json")):
-        if path.startswith("persona_voice"):
+        if path.startswith("persona_voice") or path.startswith("callback.voice"):
             continue
         if guard.names_real_org(text):
             problems.append(f"{path}: names a real organisation")

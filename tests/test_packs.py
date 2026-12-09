@@ -28,7 +28,10 @@ BUILTINS = [
     "contractor-vpn",
     "fake-security-incident",
     "fake-it-support",
+    "chain-recon-sam",
+    "chain-helpdesk-sam",
 ]
+LISTED = BUILTINS[:5]
 
 
 def pack(**changes):
@@ -52,6 +55,7 @@ def problems(data) -> list[str]:
 def test_five_builtins_load_in_menu_order_with_existing_policies():
     reg = load_registry("")
     assert list(reg) == BUILTINS
+    assert [k for k, s in reg.items() if s.listed] == LISTED
     for s in reg.values():
         policy_by_id(s.scoring_policy)
     assert reg["fake-it-support"].trainee_role is Role.EMPLOYEE
@@ -103,7 +107,7 @@ def test_custom_dir_loads_and_rejects_duplicates_and_misnamed_files(tmp_path):
     ok = pack(key="my-org-reset", title="Ours", menu_label="our scenario", menu_order=5)
     (tmp_path / "my-org-reset.json").write_text(json.dumps(ok))
     reg = load_registry(str(tmp_path))
-    assert next(iter(reg)) == "my-org-reset" and len(reg) == 6
+    assert next(iter(reg)) == "my-org-reset" and len(reg) == 8
 
     (tmp_path / "finance-director-mfa.json").write_text(json.dumps(pack()))
     load_registry.cache_clear()

@@ -94,6 +94,7 @@ class CallState:
     resists_in_stage: int = 0
     outcome: Outcome = Outcome.IN_PROGRESS
     turns: list[TurnRecord] = field(default_factory=list)
+    verified_by_callback: bool = False  # rang the official number and reached the real person
 
     @property
     def finished(self) -> bool:

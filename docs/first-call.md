@@ -37,7 +37,7 @@ Things to note for me: did the filler sound natural, any talking over each other
 Mark took to answer, and whether the coach's debrief was audible.
 
 Optional: `PRETEXTER_MARK_TTS_PROVIDER` / `PRETEXTER_MARK_VOICE` (Mark) and
-`PRETEXTER_COACH_TTS_PROVIDER` / `PRETEXTER_COACH_VOICE` (coach) pick voices. Without them
+`PRETEXTER_COACH_TTS_PROVIDER` / `PRETEXTER_COACH_VOICE` (coach) and `PRETEXTER_GENUINE_TTS_PROVIDER` / `PRETEXTER_GENUINE_VOICE` (the real person on a callback, see docs/kill-chain.md) pick voices. Without them
 both use the default en-GB voice.
 
 ## 6. Afterwards

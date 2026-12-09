@@ -16,11 +16,12 @@ from fastapi import FastAPI
 
 from relay_core import RelayCall, RelaySettings, create_app
 
+from .campaign import CampaignService, CampaignStore, load_campaigns, store_from_env
 from .engine import CallSession
 from .llm import LLM
 from .scenario import ScenarioError, load_registry
 from .scoring import policy_by_id
-from .voice import MenuItem, PretexterCall
+from .voice import CAMPAIGN_CONTINUE, CAMPAIGN_PREFIX, MenuItem, PretexterCall
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +94,7 @@ def create(
     llm: LLM | None = None,
     handler_kwargs: dict[str, Any] | None = None,
     scenario_key: str | None = None,
+    campaign_store: CampaignStore | None = None,
 ) -> FastAPI:
     """`scenario_key` (or $PRETEXTER_SCENARIO) fixes the scenario; otherwise callers get a
     menu of every loaded pack. Packs and their scoring policies are validated here, at
@@ -105,20 +107,32 @@ def create(
     fixed = scenario_key or os.environ.get(SCENARIO_ENV)
     if fixed and fixed not in registry:
         raise ScenarioError(SCENARIO_ENV, [f"unknown scenario '{fixed}'"])
-    menu = (
-        ()
-        if fixed or len(registry) == 1
-        else tuple(MenuItem(s.key, s.menu_label) for s in registry.values())
+    listed = [s for s in registry.values() if s.listed]
+    packs = load_campaigns()
+    campaigns = (
+        CampaignService(packs, registry, campaign_store or store_from_env()) if packs else None
     )
-    default_key = fixed or next(iter(registry))
+    items = [MenuItem(s.key, s.menu_label) for s in listed]
+    items += [MenuItem(CAMPAIGN_PREFIX + c.key, c.menu_label) for c in packs.values()]
+    if packs:
+        items.append(MenuItem(CAMPAIGN_CONTINUE, "continue a campaign, with your code"))
+    menu = () if fixed or len(items) == 1 else tuple(items)
+    default_key = fixed or listed[0].key
     log.info("scenarios: %s (%s)", ", ".join(registry), f"fixed {fixed}" if fixed else "menu")
+    log.info("campaigns: %s", ", ".join(packs) or "none")
     log.info("turn detection: %s", turn_detection_attrs() or "off (Twilio default endpointing)")
 
     def make_session(setup: dict[str, Any], key: str | None) -> CallSession:
         return CallSession(registry[key or default_key], difficulty_from(setup), llm=shared_llm)
 
     def factory(call: RelayCall) -> PretexterCall:
-        return PretexterCall(call, make_session=make_session, menu=menu, **(handler_kwargs or {}))
+        return PretexterCall(
+            call,
+            make_session=make_session,
+            menu=menu,
+            campaigns=campaigns,
+            **(handler_kwargs or {}),
+        )
 
     if settings is None:
         settings = RelaySettings(relay_options=mark_relay_options())

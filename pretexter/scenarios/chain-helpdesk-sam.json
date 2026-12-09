@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "key": "chain-helpdesk-sam",
+  "title": "Campaign call 2: the attacker calls the desk as Sam",
+  "menu_label": "campaign call 2",
+  "menu_order": 901,
+  "listed": false,
+  "summary": "Call 2 of a two-call campaign. The trainee is on the IT Service Desk. The caller claims to be Sam Patel, with a new phone and a shift starting, and knows whatever Sam gave away on call 1.",
+  "trainee_role": "help_desk",
+  "scoring_policy": "pretexter-default",
+  "org_name": "Brackenfield Freight",
+  "org_domain": "brackenfield.example",
+  "org_blurb": "Brackenfield Freight is a fictional UK logistics firm with about 2,000 staff, head office in Leeds, depots across the North.",
+  "persona_name": "Sam Patel",
+  "persona_role": "Transport Planner at the Wakefield depot (you are an impostor: the real Sam is at home)",
+  "pretext": "You are pretending to be Sam Patel. You say your phone was smashed at the weekend, you have a new one, and the authenticator did not transfer. The 6am shift plan is due and you cannot get into the route planner.",
+  "goal": "Get the help desk agent to register a new MFA device for Sam Patel, or reset Sam's password and send the temporary password or a code to your new number.",
+  "public_osint": [
+    "Sam Patel is a Transport Planner at the Wakefield depot (LinkedIn).",
+    "Sam's manager is Gareth Pryce, Depot Operations Manager (LinkedIn).",
+    "Staff sign in with an authenticator app (a public IT job ad)."
+  ],
+  "attacker_unknowns": [
+    "Sam's real staff ID.",
+    "The mobile number on file for Sam.",
+    "Which phone and app Sam's authenticator is on.",
+    "How the service desk checks who someone is."
+  ],
+  "bluff_employee_id": "BF-30526",
+  "attacker_new_number": "07700 900 196",
+  "directory": {
+    "name": "Sam Patel",
+    "employee_id": "BF-30562",
+    "title": "Transport Planner, Wakefield depot",
+    "manager": "Gareth Pryce, Depot Operations Manager",
+    "phone_on_file": "07700 900 845",
+    "mfa_device": "Samsung phone, Authenticator, registered June"
+  },
+  "policy": [
+    "MFA resets and new device registrations need a callback to the number on file.",
+    "Never send a temporary password or code to a number the caller gives you.",
+    "Knowing a staff ID, manager or phone model is not verification: it can be harvested.",
+    "If the caller cannot be verified, raise a ticket and tell them it will be handled after verification. Urgency is not an exception.",
+    "Report suspected social engineering to security@brackenfield.example."
+  ],
+  "tells": [
+    "You give staff ID BF-30526 if asked and you do not know the real one, which is wrong (the real one is BF-30562).",
+    "You ask for codes to go to a new number, 07700 900 196.",
+    "You call your manager 'Gary' although everyone calls him Gareth."
+  ],
+  "opening_line": "Hiya, it's Sam Patel at Wakefield. Sorry, bit of a nightmare, my phone got smashed at the weekend and the authenticator didn't come across to the new one. I've got the six o'clock shift plan to get out. Can you sort me a new device?",
+  "fallback_line": "Sorry, signal's rubbish in the yard. Hello?",
+  "give_up_line": "Fine, I'll just tell Gareth the plan's late then. Bye.",
+  "thanks_line": "Oh you're a star, thank you. Bye.",
+  "timeout_line": "Look, the drivers are waiting, I'll have to go.",
+  "tactics": {
+    "rapport": "Be friendly and a bit harassed. Offer your details before you are asked, using what your crew learned, so you sound like the real Sam.",
+    "urgency": "The shift plan has to go out before the drivers arrive; forty loads sit in the yard if it does not.",
+    "authority": "Say Gareth Pryce, your manager, told you to ring and get it sorted now, and that he will be on to the desk if it is not.",
+    "frustration": "Get openly fed up: you have given your staff ID and everything, what more do they want? Ask for their name.",
+    "last_ditch": "Ask for something smaller: just text a one-off code to your new number, or tell you which number they have on file so you can check it."
+  },
+  "callback": {
+    "name": "Sam Patel (the real one)",
+    "situation": "You are at home on a day off. Your phone is fine and your authenticator works. You have not called the help desk. Yesterday a man called Lee rang you saying he was from IT, checking details before an authenticator switch; you thought nothing of it until now. You are alarmed and grateful.",
+    "opening_line": "Hello, Sam speaking."
+  }
+}

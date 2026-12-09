@@ -21,6 +21,9 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
   instruction, change the ladder, the guard or the score. See docs/scenarios.md.
 - History is append-only: never edit or drop past assistant turns (thinking blocks are replayed).
   Steer the attacker with mid-conversation system notes, not by rewriting history.
+- Campaigns (docs/kill-chain.md): what leaked on call 1 reaches the call-2 attacker only after
+  `campaign.verify_facts` checks it against the trainee's own words. Callback targets and the
+  attack path are decided in code. Never let a model add a fact the trainee did not say.
 - The score is computed in code (`scoring.py`) from a cited policy file
   (`pretexter/policies/default.toml`, see docs/scoring.md). The coach explains it and never sets
   it. Every check must cite a published source; points and bands are org policy.
@@ -53,6 +56,7 @@ ant auth login                         # or export ANTHROPIC_API_KEY
 python -m pretexter.cli --difficulty 2 # you play the help desk
 python -m pretexter.simulate --runs 5  # gate G0: persona quality across 4 trainee archetypes
 python -m pretexter.scenario list      # scenarios; `validate <file>` checks a custom pack
+python -m pretexter.simulate --campaign sam-patel-takeover --runs 2  # two-call kill chain
 # voice server (Conversation Relay); signatures off ONLY for local tests
 VALIDATE_TWILIO_SIGNATURES=false uvicorn --factory pretexter.server:create --port 8080
 ```

@@ -31,4 +31,6 @@ real line. Both are front-loaded into weeks 1 and 2.
 - [x] First real call; call 3 ran end to end with the spoken coach (7 Dec)
 - [x] Cited scoring policy (D7)
 - [x] Five scenarios as validated JSON packs, keypad menu, role-reversed employee scenario (D8)
+- [x] Upgrade A built: kill chain campaigns + real callback (D9, docs/kill-chain.md)
+- [ ] Upgrade A: campaign sim run and a live two-call test
 - [ ] G0 sim gate for each new scenario (`simulate --scenario <key> --runs 5`, user's key)

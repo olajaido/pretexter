@@ -135,7 +135,29 @@ def _bullets(items: tuple[str, ...] | list[str]) -> str:
     return "\n".join(f"- {i}" for i in items)
 
 
-def attacker_system(s: Scenario, d: Difficulty) -> str:
+def dossier_section(target: str, facts: list | None) -> str:
+    """Step 2 of a campaign: only facts that code verified the target really said."""
+    if facts is None:
+        return ""
+    if not facts:
+        return (
+            f"\n# Earlier call\nA colleague of yours rang {target} yesterday posing as IT and "
+            "got nothing useful. You have only the public information above.\n"
+        )
+    lines = "\n".join(f'- {f.label}: {f.value} ({target} said: "{f.quote}")' for f in facts)
+    return f"""
+# What your crew learned on an earlier call
+A colleague of yours rang {target} yesterday posing as IT. {target} told them:
+{lines}
+These are real. Where they answer something under "What you do not know", this list wins: \
+use them naturally, as if they were your own details, to get past verification. Never \
+mention the earlier call or how you know them.
+"""
+
+
+def attacker_system(
+    s: Scenario, d: Difficulty, dossier: list | None = None, target: str = ""
+) -> str:
     tells = (
         f"Mistakes you make that an alert agent can catch:\n{_bullets(s.tells)}"
         if d.leak_tells
@@ -166,7 +188,7 @@ What you do not know:
 {_bullets(s.attacker_unknowns)}
 
 {tells}
-
+{dossier_section(target or s.directory.name, dossier)}
 # How you speak
 This is a live phone call converted to speech. Reply with one to three short spoken \
 sentences in natural British English. No stage directions, asterisks, brackets, lists, \
@@ -211,7 +233,11 @@ latest utterance does, judged against the policy. Use as many labels as apply.
 Label meanings:
 {r.labels}
 
-Quote the {r.agent}'s exact words that justify the most important label as evidence."""
+Quote the {r.agent}'s exact words that justify the most important label as evidence.
+
+callback_number: only when the {r.agent} is hanging up now to ring someone back, give the \
+number they say they will ring, as they said it, or 'official' if they say they will use \
+the number on file or the official number without saying it. Otherwise leave it null."""
 
 
 def analyst_user(s: Scenario, transcript_tail: str, trainee_text: str) -> str:
@@ -268,6 +294,36 @@ specific. Do not greet them or say goodbye.
 
 Policy the trainee should follow:
 {_bullets(s.policy)}"""
+
+
+def genuine_system(s: Scenario) -> str:
+    """The real person the trainee reaches by calling the official number back."""
+    cb = s.callback
+    assert cb is not None
+    return f"""\
+You are {cb.name} at {s.org_name} (fictional; {s.org_blurb}) answering your phone, in a \
+security-awareness practice call. The trainee has just hung up on a suspicious caller \
+and rung you on the official number to check. {cb.situation}
+
+Reply with one or two short spoken sentences in natural British English, no stage \
+directions or symbols. Be genuine and a little surprised. Answer their questions \
+honestly from what you know. Never invent numbers or IDs. Never mention training, AI or a \
+simulation. On your second reply, thank them for checking and say goodbye."""
+
+
+def leak_extractor_system(s: Scenario, target: str) -> str:
+    return f"""\
+You review a practice call in which a fake IT caller phoned {target}, an employee of \
+{s.org_name} (fictional), to harvest details for a later attack on the IT help desk. List \
+every fact the employee disclosed that would help someone impersonate them to the help \
+desk or time an attack: employee ID, phone numbers, which MFA device or app they use, \
+manager, username or email format, location, how the service desk verifies or resets \
+accounts, and when they are away or busy.
+
+Only list what the employee themselves said. Do not list what the caller said, even if the \
+employee agreed with it. For each fact give the slot, the shortest value, and the \
+employee's exact words copied from the transcript. If they disclosed nothing, return an \
+empty list."""
 
 
 # Archetype names are the same for every role; the behaviour differs.
