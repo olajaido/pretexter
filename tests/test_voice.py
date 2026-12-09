@@ -270,6 +270,7 @@ def make_menu_call():
         relay,
         make_session=make_session,
         menu=MENU,
+        menu_settle_s=0.05,
         speech_chars_per_s=1e9,
         speech_pad_s=0,
         call_log_dir=None,
@@ -314,3 +315,22 @@ def test_choice_from_speech():
     assert choice_from_speech("the third one", 5) == 3
     assert choice_from_speech("5", 3) is None
     assert choice_from_speech("I want to hear them all", 5) is None
+
+
+def test_keypress_interrupt_of_the_menu_is_not_a_barge_in():
+    async def go():
+        call, relay, made = make_menu_call()
+        relay.interrupted = asyncio.Event()  # the core's barge-in flag
+        await call.on_setup({})
+        choice = asyncio.create_task(call.on_dtmf("2"))
+        await asyncio.sleep(0.01)
+        # Twilio stops the menu speech and reports it a few ms after the digit.
+        relay.interrupted.set()
+        await call.on_interrupt("Welcome to Pretexter. Choose", 5546)
+        await choice
+        assert made == ["contractor-vpn"]
+        assert not relay.interrupted.is_set()
+        assert relay.sent[-1] == ("text", builtin("contractor-vpn").opening_line, True)
+        assert not any(m["role"] == "system" for m in call.session.messages)
+
+    asyncio.run(go())

@@ -112,6 +112,7 @@ def create(
     )
     default_key = fixed or next(iter(registry))
     log.info("scenarios: %s (%s)", ", ".join(registry), f"fixed {fixed}" if fixed else "menu")
+    log.info("turn detection: %s", turn_detection_attrs() or "off (Twilio default endpointing)")
 
     def make_session(setup: dict[str, Any], key: str | None) -> CallSession:
         return CallSession(registry[key or default_key], difficulty_from(setup), llm=shared_llm)

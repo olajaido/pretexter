@@ -43,6 +43,7 @@ MENU_INTRO = "Welcome to Pretexter. Choose your practice call."
 MENU_OUTRO = "Say end simulation at any time to stop."
 MENU_RETRY = "Sorry, I didn't catch that. Press a number from 1 to {n}."
 MENU_MAX_PROMPTS = 2  # after this many unanswered menus, start the first scenario
+MENU_SETTLE_S = 0.4  # wait after a menu choice for Twilio's interrupt of the menu speech
 _NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4,
     "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
@@ -116,6 +117,7 @@ class PretexterCall:
     make_session: Callable[[dict[str, Any], str | None], CallSession] | None = None
     # When set and no session is ready, the caller picks a scenario by keypad or voice first.
     menu: tuple[MenuItem, ...] = ()
+    menu_settle_s: float = MENU_SETTLE_S
     coach_voice: Voice | None = field(default_factory=Voice.coach_from_env)
     filler_after_s: float = FILLER_AFTER_S
     silence_after_s: float = SILENCE_AFTER_S
@@ -182,6 +184,10 @@ class PretexterCall:
         item = self.menu[n - 1]
         self.chosen_key = item.key
         log.info("scenario chosen: %s", item.key)
+        # A keypress during the menu also makes Twilio stop the menu speech and send an
+        # interrupt a few ms after the digit (live call 5). Let it land first, so it neither
+        # reaches the new session as a barge-in nor cuts off the opener.
+        await asyncio.sleep(self.menu_settle_s)
         self.session = self.make_session(self._setup, item.key)
         self._clear_interrupt()
         await self._start_scenario()
@@ -211,6 +217,10 @@ class PretexterCall:
             await self._run_turn(text)
 
     async def on_interrupt(self, heard: str, duration_ms: int) -> None:
+        if self.session is None:
+            # The menu was cut short by a keypress or by speech: nothing for the engine.
+            log.info("menu interrupted after %d ms", duration_ms)
+            return
         # Stop sending the rest of the current line, and tell the engine what was heard.
         self._interrupted_turn = self._speaking_turn
         if self.session is not None:
