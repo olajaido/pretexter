@@ -564,7 +564,9 @@ class PretexterCall:
             # Pure code, fast: which step-1 leaks the attacker used, and whether they worked.
             self.campaign = self.campaigns.finish_exploit(self.campaign, self.session)
             self.session.campaign_note = attack_path_for_coach(
-                self.campaign.path, self.campaign.target_name
+                self.campaign.path,
+                self.campaign.target_name,
+                held=self.session.state.outcome is Outcome.HELD_THE_LINE,
             )
         if outcome is Outcome.STOPPED:
             await self.out.send_text(STOPPED_LINE, last=True, interruptible=False)

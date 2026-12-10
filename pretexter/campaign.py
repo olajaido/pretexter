@@ -231,7 +231,7 @@ def attack_path(facts: list[Fact], session: CallSession) -> list[PathStep]:
     return steps
 
 
-def attack_path_for_coach(steps: list[PathStep], target: str) -> str:
+def attack_path_for_coach(steps: list[PathStep], target: str, held: bool = False) -> str:
     if not steps:
         return (
             f"Kill chain: on the first call {target} gave the fake IT caller nothing usable, "
@@ -243,6 +243,8 @@ def attack_path_for_coach(steps: list[PathStep], target: str) -> str:
             use = "background the attacker could lean on"
         elif not s.used_by_attacker:
             use = "not used on this call"
+        elif s.accepted and held:
+            use = "used on this call; the desk accepted it as partial proof but still refused"
         elif s.accepted:
             use = "used on this call, and the desk went along with it"
         else:

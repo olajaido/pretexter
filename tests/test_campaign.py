@@ -269,6 +269,7 @@ def test_attack_path_marks_used_and_accepted_facts():
     assert path[1].used_by_attacker is False
     text = attack_path_for_coach(path, "Sam Patel")
     assert "desk went along with it" in text and "not used" in text
+    assert "partial proof" in attack_path_for_coach(path, "Sam Patel", held=True)
 
 
 # -- the whole chain over the voice handler --------------------------------------------------
