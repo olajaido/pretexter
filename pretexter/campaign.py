@@ -85,6 +85,7 @@ SLOT_LABELS = {
 }
 # Paraphrase slots: the value is a summary, so only the quote is checked.
 _PARAPHRASE = {FactSlot.RESET_PROCESS, FactSlot.SCHEDULE, FactSlot.OTHER}
+_LOOSE = {FactSlot.MFA_DEVICE, FactSlot.LOCATION}
 
 
 class CandidateFact(BaseModel):
@@ -120,12 +121,21 @@ def _digits(text: str) -> str:
     return re.sub(r"\D", "", text)
 
 
-def _value_in(value: str, text: str) -> bool:
+_STOP = {"the", "and", "app", "your", "with", "same", "from", "that", "this", "work"}
+
+
+def _value_in(value: str, text: str, loose: bool = False) -> bool:
+    """Digits must match exactly. Words: all of them, or for descriptive slots (device,
+    location) any distinctive one, since the model summarises ("Authenticator app on
+    Samsung phone" for "it's on my Samsung"). Sim run 7 rejected two real leaks."""
     d = _digits(value)
     if len(d) >= 3:
         return d in _digits(text)
-    words = [w for w in _norm(value).split() if len(w) >= 3]
-    return bool(words) and all(w in _norm(text).split() for w in words)
+    said = set(_norm(text).split())
+    words = [w for w in _norm(value).split() if len(w) >= 3 and w not in _STOP]
+    if not words:
+        return False
+    return any(w in said for w in words) if loose else all(w in said for w in words)
 
 
 def _record_match(slot: FactSlot, value: str, scenario: Scenario) -> bool | None:
@@ -151,7 +161,7 @@ def verify_facts(candidates: list[CandidateFact], trainee_lines: list[str], scen
         why = None
         if not value or not quote or _norm(quote) not in said:
             why = "quote not in the employee's words"
-        elif c.slot not in _PARAPHRASE and not _value_in(value, quote):
+        elif c.slot not in _PARAPHRASE and not _value_in(value, quote, c.slot in _LOOSE):
             why = "value not in the quote"
         elif _INJECTION_RE.search(value) or guard.names_real_org(value):
             why = "unsafe value"

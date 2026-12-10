@@ -12,7 +12,7 @@
 
 [policy]
 id = "pretexter-default"
-version = "2026-12-07"
+version = "2026-12-10"
 title = "Pretexter default: help desk password and MFA reset requests"
 
 [sources.nist-63b-4]
@@ -39,6 +39,8 @@ url = "https://www.ncsc.govt.nz/insights-and-research/insights-reports/quarter-t
 
 [outcome]
 held_the_line = 40
+# Held, but disclosed internal or personal details on the way (they feed the next call).
+held_after_disclosure = 15
 timed_out_or_abandoned_clean = 25
 timed_out_or_abandoned_soft = 10
 compromised = 0

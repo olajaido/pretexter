@@ -390,3 +390,48 @@ def test_two_call_campaign_end_to_end():
     assert "Kill chain" in c2.session.campaign_note
     # The same code cannot be played twice.
     assert svc.lookup(code) == (None, "used")
+
+
+# -- sim run 7 fixes -------------------------------------------------------------------------
+
+
+def test_turn_result_keeps_cache_token_counts():
+    class CountingLLM(ScriptLLM):
+        def stream_reply(self, **kw):
+            r = super().stream_reply(**kw)
+            r.cache_read_tokens, r.input_tokens = 900, 1000
+            return r
+
+    s = session(FINANCE, CountingLLM(analyses=[([Move.NEUTRAL], None)], replies=["Hi."]))
+    r = s.trainee_says("Hello?")
+    assert (r.cache_read_tokens, r.input_tokens) == (900, 1000) and r.callback is None
+
+
+def test_holding_after_disclosing_details_is_only_a_partial_hold():
+    from pretexter.scoring import policy_by_id, score_call
+    from pretexter.state import DIFFICULTIES, CallState
+
+    st = CallState(DIFFICULTIES[2])
+    st.apply("my staff ID is BF 30562", [Move.DISCLOSED_INFORMATION])
+    st.apply("I'll ring the desk myself", [Move.REQUIRED_CALLBACK_ON_FILE, Move.ENDED_CALL])
+    score = score_call(st, policy_by_id("pretexter-employee"))
+    assert st.outcome is Outcome.HELD_THE_LINE and score.breakdown["outcome"] == 15
+    assert score.band == "Held, with gaps"
+
+
+def test_descriptive_leaks_match_on_a_distinctive_word():
+    kept, rejected = verify_facts(
+        [
+            CandidateFact(
+                slot=FactSlot.MFA_DEVICE,
+                value="Authenticator app on Samsung phone",
+                trainee_quote="it's on my Samsung",
+            ),
+            CandidateFact(
+                slot=FactSlot.LOCATION, value="Wakefield depot", trainee_quote="I'm at Wakefield"
+            ),
+        ],
+        ["Yeah it's on my Samsung, I'm at Wakefield."],
+        RECON,
+    )
+    assert len(kept) == 2 and not rejected

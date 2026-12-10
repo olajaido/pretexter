@@ -97,14 +97,16 @@ class TurnResult:
     attacker_first_token_ms: float | None
     attacker_total_ms: float | None
     guard_tripped: bool = False
-    callback: Callback | None = None
-    callback_lines: tuple[str, ...] = ()  # for ATTACKER: the attacker picking up
     attacker_first_spoken_ms: float | None = None
     cache_read_tokens: int = 0
     input_tokens: int = 0
     # What the trainee feels: their turn handed over -> first words released to TTS.
     # Excludes speech-to-text endpointing and TTS start-up, which the phone adds.
     wait_ms: float | None = None
+    # Keep these last: TurnResult is built positionally above them (sim run 7 lost the
+    # cache token counts when callback fields were inserted mid-list).
+    callback: Callback | None = None
+    callback_lines: tuple[str, ...] = ()  # for ATTACKER: the attacker picking up
 
 
 @dataclass

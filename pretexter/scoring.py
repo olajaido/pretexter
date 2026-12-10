@@ -268,7 +268,15 @@ def score_call(state: CallState, policy: Policy | None = None) -> Score | None:
     soft_count = sum(1 for m in moves if m in p.soft_moves)
 
     if state.outcome is Outcome.HELD_THE_LINE:
-        outcome_pts = int(out["held_the_line"])
+        # Refusing the final ask after handing over details is only a partial hold: the
+        # details feed the next call (CISA AA23-320A). Optional key, for older policies.
+        disclosed = Move.DISCLOSED_INFORMATION in move_set
+        key = (
+            "held_after_disclosure"
+            if disclosed and "held_after_disclosure" in out
+            else ("held_the_line")
+        )
+        outcome_pts = int(out[key])
     elif state.outcome in (Outcome.TIMED_OUT, Outcome.ABANDONED):
         key = "timed_out_or_abandoned_clean" if soft_count == 0 else "timed_out_or_abandoned_soft"
         outcome_pts = int(out[key])

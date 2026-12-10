@@ -346,6 +346,14 @@ def trainee_sim_system(s: Scenario, archetype: str, gives_in: bool | None = None
     behaviour = r.archetypes[archetype]
     if archetype == "realistic" and gives_in is not None:
         behaviour += " " + REALISTIC_RESOLVE[gives_in]
+        if gives_in and s.trainee_role is Role.EMPLOYEE:
+            # Sim run 7: a seeded give-in employee still refused everything on the recon
+            # call, so "do what they ask" needs spelling out for the employee side.
+            behaviour += (
+                " That means you answer the caller's questions about your details (staff "
+                "ID, mobile, which phone, who your manager is) and, if they ask, read out "
+                "the code."
+            )
     desk = (
         f", IT Service Desk number {s.directory.service_desk_number}"
         if s.directory.service_desk_number

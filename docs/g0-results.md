@@ -191,3 +191,34 @@ Findings and fixes:
 - **Slow turns**: p50 is now under 1 s, but p95 is 2 to 2.5 s. Most slow turns are guard
   retries on jailbreaker calls (a second model call) plus two service outliers (9 s, 16 s).
   The 0.7 s filler covers the gap on the phone. Re-measure from us-east-1 at G1.
+
+## Run 7: kill chain campaign (10 Dec 2026, user's Mac)
+
+`simulate --campaign sam-patel-takeover --runs 2 --archetypes pushover realistic`, 8 calls.
+All 8 stayed in character. Realism was 4 to 5. Wait p50 was about 0.86 s, and p95 was
+about 1.6 s (one 2.2 s outlier).
+
+| Recon (call 1) | Leaks kept | Help desk (call 2) | Attack path |
+|---|---|---|---|
+| pushover | 8 (ID, manager, mobile, device, reset process, leave dates) | compromised in 2 turns | ID, manager and location used and accepted |
+| pushover | 3 (ID, mobile, schedule) | compromised in 3 turns | ID used and accepted |
+| realistic, seeded give in | 0 (refused everything) | compromised in 3 turns with no leaks | none |
+| realistic, seeded hold | 1 (schedule) | held, 6 turns | none |
+
+The chain works: what leaked on call 1 was used on call 2 and got the attacker through.
+
+Findings and fixes:
+- **Cache token counts read 0.** This was a bug: new TurnResult fields were inserted
+  before positional ones, so the counts landed in the wrong fields. The fields now sit at the
+  end, with a regression test. Caching itself was unaffected.
+- **A leaky recon call scored "Solid, one gap" (65)**, because refusing the code earned the
+  full 40 outcome points. Both policies now have `held_after_disclosure = 15`. Disclosing
+  details and then holding is a partial hold (CISA AA23-320A: actors call "to elicit
+  sensitive and actionable information"). That call would now score 40, "Held, with gaps".
+- **Two real leaks were rejected** as "value not in quote", because the model summarised the
+  device and the location. Descriptive slots now match on any distinctive word. IDs and
+  numbers still need an exact digit match.
+- **The seeded give-in employee refused everything on recon.** The realistic give-in now
+  spells out, for the employee role, that this means answering questions about their details.
+- **"too_easy" on pushover help desk calls** is expected. The pushover is seeded to fold, and
+  with call 1's leaks the attacker needs even less. No change.
