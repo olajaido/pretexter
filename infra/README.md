@@ -7,6 +7,7 @@ v0.1.0. Do not edit them here; change upstream and re-sync with awaab-line's
 The module puts the service behind an internal ALB reached through a CloudFront VPC origin
 (`edge_mode = "cloudfront_default"`), with WAF on the distribution and the origin secret in SSM.
 
-`envs/demo` (week 4) will hold Pretexter's root module: remote state in S3 with locking, GitHub
-OIDC role, plan in CI, apply behind a manual approval gate. Nothing is created until the owner
-says go.
+`bootstrap/` (run once by the owner) creates the KMS-encrypted state bucket and the GitHub OIDC
+plan and apply roles. `envs/demo/` is Pretexter's root module: native S3 locking, DynamoDB
+campaign store, SNS alarms, the service. CI plans on every PR and applies on `main` only after
+the owner approves the `demo` environment. Runbook and costs: docs/deploy.md.

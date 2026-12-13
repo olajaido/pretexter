@@ -11,3 +11,6 @@ __pycache__/
 *.tfvars
 !*.tfvars.example
 build/
+# Terraform: local backend config and the bootstrap's local state
+backend.hcl
+infra/bootstrap/terraform.tfstate*

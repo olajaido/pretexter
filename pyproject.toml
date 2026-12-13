@@ -17,6 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=9.1,<10", "ruff>=0.14", "httpx>=0.29,<1"]
+# AWS deploy: DynamoDB campaign store
+aws = ["boto3>=1.40,<2"]
 
 [tool.ruff]
 line-length = 100
@@ -38,3 +40,5 @@ include = ["pretexter*", "relay_core*"]
 "pretexter.policies" = ["*.toml"]
 "pretexter.scenarios" = ["*.json"]
 "pretexter.campaigns" = ["*.json"]
+# Read at import time; without it the installed (container) build fails to start.
+"relay_core" = ["VERSION", "VENDORED_FROM"]
