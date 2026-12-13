@@ -236,3 +236,7 @@ Findings and fixes:
   "I can do that" followed by questions is wavered. "Done, I've sent the code" still
   compromises.
 - The written debrief took 26 s after hang-up, as expected (high effort, background).
+- **Retest after the fixes (13 Dec, campaign 347036): the full chain ran end to end.**
+  - Call 1: the trainee, as Sam, hung up to ring the real service desk, and Priya answered. Scored 80.
+  - Call 2: the code was accepted first time. Pressing 9 reached the real Sam, in the other voice. Scored 73.
+  - Fix: interrupts while the genuine person or the coach is speaking no longer mark the attacker's last line as cut off.

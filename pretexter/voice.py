@@ -344,8 +344,12 @@ class PretexterCall:
             return
         # Stop sending the rest of the current line, and tell the engine what was heard.
         self._interrupted_turn = self._speaking_turn
-        if self.session is not None:
-            self.session.note_interrupted(heard)
+        if self._in_callback or self._ended or self.session.state.finished:
+            # The genuine person or the coach was talking, not the attacker: the attacker's
+            # history and transcript must not be marked as cut off (live test 13 Dec).
+            log.info("interrupted after %d ms (not the caller), heard %r", duration_ms, heard)
+            return
+        self.session.note_interrupted(heard)
         log.info("barge-in after %d ms, heard %r", duration_ms, heard)
 
     async def on_dtmf(self, digit: str) -> None:

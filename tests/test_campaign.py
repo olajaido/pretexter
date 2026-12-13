@@ -477,3 +477,19 @@ def test_code_entry_survives_the_keypress_interrupt_and_says_what_it_heard():
     call = asyncio.run(go())
     assert call.session is not None and call.session.scenario.key == "chain-helpdesk-sam"
     assert call.session.scenario.opening_line in call.out.spoken()
+
+
+def test_interrupting_the_genuine_person_does_not_touch_the_attackers_history():
+    llm = ScriptLLM(replies=["Hello? No, I never called.", "Thanks, bye."])
+
+    async def go():
+        call = handler(llm, None, ())
+        call.session = CallSession(FINANCE, 2, llm=llm, parallel_analyst=False)
+        await call._start_scenario()
+        await call.on_dtmf("9")
+        assert call._in_callback
+        before = list(call.session.transcript)
+        await call.on_interrupt("Sorry, I think", 900)
+        assert call.session.transcript == before and not call.session._pending_notes
+
+    asyncio.run(go())
