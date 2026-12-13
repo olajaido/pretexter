@@ -53,7 +53,7 @@ _NUMBER_WORDS = {
 CAMPAIGN_PREFIX = "campaign:"
 CAMPAIGN_CONTINUE = "campaign:continue"
 CODE_PROMPT = "Key in your six digit campaign code."
-CODE_RETRY = "I can't find that code. Key it in again, six digits."
+CODE_RETRY = "I heard {heard}, and I can't find that one. Key it in again, six digits."
 CODE_NOT_READY = "That campaign is still being analysed. Give it a minute and call back."
 CODE_USED = "That campaign has already been played. Start a new one from the menu next time."
 CODE_UNKNOWN = "Sorry, I couldn't find that campaign. Goodbye."
@@ -256,17 +256,33 @@ class PretexterCall:
         )
         await self._start_scenario()
 
+    async def _code_key(self, key: str) -> None:
+        """One keypad press during code entry. * starts the code again."""
+        if not self._in_code_entry:
+            return
+        if key == "*":
+            self._code = ""
+            await self._speak_whole(CODE_PROMPT)
+        elif key.isdigit():
+            await self._code_input(key)
+
     async def _code_input(self, digits: str) -> None:
         assert self._code is not None
         self._code = (self._code + digits)[:6]
         if len(self._code) < 6:
             return
         code, self._code = self._code, ""
+        # Keying during speech makes Twilio send an interrupt a few ms after the digit, which
+        # lands after the core cleared the flag for this turn and silently drops whatever we
+        # say next (live test 13 Dec: two code calls went quiet). Same fix as the menu.
+        await asyncio.sleep(self.menu_settle_s)
+        self._clear_interrupt()
         found, reason = self.campaigns.lookup(code) if self.campaigns else (None, "unknown")
+        log.info("campaign code ****%s: %s (try %d)", code[-2:], reason, self._code_tries + 1)
         if found is None:
             self._code_tries += 1
             if reason == "unknown" and self._code_tries < CODE_MAX_TRIES:
-                await self._speak_whole(CODE_RETRY)
+                await self._speak_whole(CODE_RETRY.format(heard=spoken_code(code)))
                 return
             self._code = None
             line = {"not_ready": CODE_NOT_READY, "used": CODE_USED}.get(reason, CODE_UNKNOWN)
@@ -335,8 +351,7 @@ class PretexterCall:
     async def on_dtmf(self, digit: str) -> None:
         if self._in_code_entry:
             async with self._turn_lock:
-                if self._in_code_entry and digit.isdigit():
-                    await self._code_input(digit)
+                await self._code_key(digit)
             return
         if (
             digit == DTMF_CALLBACK
@@ -360,7 +375,10 @@ class PretexterCall:
             log.debug("ignoring dtmf %s", digit)
             return
         async with self._turn_lock:
-            if self._in_menu:
+            # The menu choice may have switched to code entry while this digit waited.
+            if self._in_code_entry:
+                await self._code_key(digit)
+            elif self._in_menu:
                 await self._menu_input(int(digit) if digit.isdigit() else None)
 
     async def on_silence(self) -> None:

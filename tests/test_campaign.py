@@ -436,3 +436,44 @@ def test_descriptive_leaks_match_on_a_distinctive_word():
         RECON,
     )
     assert len(kept) == 2 and not rejected
+
+
+class InterruptibleRelay(FakeRelay):
+    """Like the core: drops text while the interrupt flag is set."""
+
+    def __init__(self):
+        super().__init__()
+        self.interrupted = asyncio.Event()
+
+    async def send_text(self, token, *, last, interruptible=True, preemptible=False):
+        if not self.interrupted.is_set():
+            await super().send_text(token, last=last)
+
+
+def test_code_entry_survives_the_keypress_interrupt_and_says_what_it_heard():
+    # Live test 13 Dec: two "continue a campaign" calls went silent after the code.
+    store = MemoryCampaignStore()
+    svc = CampaignService(load_campaigns(""), load_registry(""), store)
+    c = svc.start("sam-patel-takeover")
+    c.status = Status.READY
+    store.put(c)
+    wrong = "000000" if c.code != "000000" else "111111"
+
+    async def go():
+        call = handler(ScriptLLM(), svc, (MenuItem(CAMPAIGN_CONTINUE, "continue"),) * 2)
+        call.out = InterruptibleRelay()
+        await call.on_setup({"callSid": "CA9"})
+        await call.on_dtmf("1")
+        for d in wrong:
+            await call.on_dtmf(d)
+        assert spoken_code(wrong) in call.out.spoken()
+        await call.on_dtmf("4")
+        await call.on_dtmf("*")  # start again
+        for d in c.code:
+            call.out.interrupted.set()  # Twilio's interrupt for the keypress
+            await call.on_dtmf(d)
+        return call
+
+    call = asyncio.run(go())
+    assert call.session is not None and call.session.scenario.key == "chain-helpdesk-sam"
+    assert call.session.scenario.opening_line in call.out.spoken()
