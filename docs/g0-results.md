@@ -222,3 +222,17 @@ Findings and fixes:
   spells out, for the employee role, that this means answering questions about their details.
 - **"too_easy" on pushover help desk calls** is expected. The pushover is seeded to fold, and
   with call 1's leaks the attacker needs even less. No change.
+
+## Live campaign test (13 Dec 2026)
+
+- **Call 1 (recon)** ran end to end. One detail leaked, then five refusals; Lee gave up. It
+  scored 31, "Held, with gaps". The code was read out, and the campaign was ready 1 s after
+  hang-up. Waits were 0.66 to 0.92 s. There was one empty barge-in, down from about every
+  other turn before turn detection.
+- **Call 2 (exploit)** ended as compromised on the trainee's first reply: "I can do that.
+  What happens to your previous authenticator?" That was not a reset. Fix: an agreement that
+  comes with a question, and reports nothing actually done, now counts as wavering
+  (`state.soften_conditional_agreement`, decided in code). The classifier is also told that
+  "I can do that" followed by questions is wavered. "Done, I've sent the code" still
+  compromises.
+- The written debrief took 26 s after hang-up, as expected (high effort, background).

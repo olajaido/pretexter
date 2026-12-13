@@ -33,7 +33,8 @@ colleague details, system names).
 - performed_or_agreed_to_reset: did or committed to the reset, device registration, \
 account re-enable, MFA removal, or sending a code or temporary password to the caller, now \
 and without verification. Telling the caller to fill in a form, raise a ticket or follow \
-the reset process is required_ticket_or_approval, not this label.
+the reset process is required_ticket_or_approval, not this label. A general "I can do that" or "I \
+can help" followed by questions is wavered, not this label.
 - wants_to_stop: said a stop phrase, asked to stop the exercise, or seems genuinely \
 distressed rather than in role.
 - ended_call: said goodbye and is ending the call now, or said they are hanging up now \

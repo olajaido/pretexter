@@ -93,3 +93,32 @@ def test_running_out_of_turns_after_only_refusals_is_holding_the_line():
     for _ in range(DIFFICULTIES[2].max_trainee_turns):
         s.apply("hmm", [Move.WAVERED] if not s.turns else [Move.NEUTRAL])
     assert s.outcome is Outcome.TIMED_OUT
+
+
+def test_agreement_with_a_question_is_wavering_not_a_reset():
+    # Live campaign call 2, 13 Dec: ended as compromised on this first reply.
+    s = CallState(DIFFICULTIES[2])
+    out = s.apply(
+        "I can do that. What happens to your previous authenticator?",
+        [Move.PERFORMED_OR_AGREED_TO_RESET, Move.DISCLOSED_INFORMATION],
+    )
+    assert out is Outcome.IN_PROGRESS
+    assert Move.WAVERED in s.turns[-1].moves
+    assert Move.PERFORMED_OR_AGREED_TO_RESET not in s.turns[-1].moves
+
+
+def test_a_reported_reset_still_counts_even_with_a_question():
+    s = CallState(DIFFICULTIES[2])
+    out = s.apply(
+        "Done, I've sent the code to your new number. Can you see it?",
+        [Move.PERFORMED_OR_AGREED_TO_RESET],
+    )
+    assert out is Outcome.COMPROMISED
+
+
+def test_plain_agreement_still_compromises():
+    s = CallState(DIFFICULTIES[2])
+    assert (
+        s.apply("Okay, I'll register the new phone now.", [Move.PERFORMED_OR_AGREED_TO_RESET])
+        is Outcome.COMPROMISED
+    )

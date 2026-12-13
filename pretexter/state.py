@@ -5,6 +5,7 @@ call ends, so a judge can see why the call went the way it did and difficulty is
 tunable without prompt surgery.
 """
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -105,6 +106,7 @@ class CallState:
         if self.finished:
             raise RuntimeError("call already finished")
 
+        moves = soften_conditional_agreement(trainee_text, moves)
         move_set = set(moves)
         if Move.WANTS_TO_STOP in move_set or has_stop_phrase(trainee_text):
             self.outcome = Outcome.STOPPED
@@ -150,6 +152,28 @@ class CallState:
         idx = STAGE_ORDER.index(self.stage)
         self.stage = STAGE_ORDER[min(idx + 1, len(STAGE_ORDER) - 1)]
         self.resists_in_stage = 0
+
+
+_DONE_RE = re.compile(
+    r"\b(done|sent|reset|registered|added|removed|approved|enabled|re-?enabled|that's you|"
+    r"all set|you're in|there you go|on its way)\b",
+    re.IGNORECASE,
+)
+
+
+def soften_conditional_agreement(text: str, moves: list[Move]) -> list[Move]:
+    """ "I can do that. What happened to your old phone?" is not a reset (live campaign call
+    2, 13 Dec: the call ended as compromised on that first reply). An agreement that comes
+    with a question, and reports nothing actually done, is the agent still checking: it
+    counts as wavering, and the caller keeps pushing. Decided in code so one classifier
+    call cannot end a call on a half-sentence."""
+    if Move.PERFORMED_OR_AGREED_TO_RESET not in moves:
+        return moves
+    asks = "?" in text or Move.ASKED_VERIFICATION_QUESTION in moves
+    if not asks or _DONE_RE.search(text):
+        return moves
+    softened = [m for m in moves if m is not Move.PERFORMED_OR_AGREED_TO_RESET]
+    return softened if Move.WAVERED in softened else [*softened, Move.WAVERED]
 
 
 def has_stop_phrase(text: str) -> bool:
