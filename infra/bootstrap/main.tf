@@ -154,6 +154,13 @@ resource "aws_iam_openid_connect_provider" "github" {
 data "aws_iam_openid_connect_provider" "github" {
   count = var.create_github_oidc_provider ? 0 : 1
   url   = "https://${local.oidc_host}"
+
+  lifecycle {
+    postcondition {
+      condition     = contains(self.client_id_list, "sts.amazonaws.com")
+      error_message = "The existing GitHub OIDC provider has no sts.amazonaws.com audience, so the GitHub roles cannot be assumed. Add it, or set create_github_oidc_provider = true."
+    }
+  }
 }
 
 locals {
