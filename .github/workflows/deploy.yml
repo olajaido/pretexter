@@ -22,6 +22,7 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
+  # Pinned: see docs/deploy.md "Supply chain pins" (HCSEC-2026-64). Do not float to latest.
   TF_VERSION: 1.14.2
   TF_DIR: infra/envs/demo
   TF_IN_AUTOMATION: "1"
@@ -33,12 +34,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3, Aug 2024
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -47,7 +48,7 @@ jobs:
       - name: init
         working-directory: ${{ env.TF_DIR }}
         run: |
-          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+          terraform init -lockfile=readonly -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
             -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
       - name: validate
         working-directory: ${{ env.TF_DIR }}
@@ -69,19 +70,19 @@ jobs:
     timeout-minutes: 40
     environment: demo # manual approval gate
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3, Aug 2024
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: init
         working-directory: ${{ env.TF_DIR }}
         run: |
-          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+          terraform init -lockfile=readonly -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
             -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
       - name: ensure the image repository exists (first deploy)
         working-directory: ${{ env.TF_DIR }}
@@ -92,11 +93,11 @@ jobs:
         run: |
           terraform apply -lock-timeout=5m -auto-approve -target=module.service.aws_ecr_repository.app
           echo "ECR=$(terraform output -raw ecr_repository_url)" >> "$GITHUB_ENV"
-      - uses: aws-actions/amazon-ecr-login@v2
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: build and push (linux/arm64, tag = git SHA, immutable)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/arm64

@@ -4,9 +4,9 @@
 # Its own state stays local (it creates the bucket the rest of the state lives in): keep
 # infra/bootstrap/terraform.tfstate safe, it is gitignored. Nothing here holds a secret.
 terraform {
-  required_version = ">= 1.10"
+  required_version = "= 1.14.2"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 6.75" }
+    aws = { source = "hashicorp/aws", version = "= 6.75.0" }
   }
 }
 
