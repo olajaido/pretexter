@@ -117,3 +117,9 @@ body.denied code { color: var(--amber); }
 .trend .bar[data-h="8"] { height: 16px; }
 .trend .bar[data-h="9"] { height: 18px; }
 .trend .bar[data-h="10"] { height: 20px; }
+
+.callme { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
+.callme select, .callme button { font: inherit; font-size: 13px; background: var(--panel); color: var(--text); border: 1px solid var(--dim); border-radius: 4px; padding: 2px 6px; }
+.callme button { cursor: pointer; }
+.callme button:disabled { opacity: 0.5; cursor: default; }
+.callme-msg { color: var(--dim); font-size: 13px; }

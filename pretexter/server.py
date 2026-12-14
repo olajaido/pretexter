@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from relay_core import RelayCall, RelaySettings, create_app
 
 from . import dashboard
+from .call_me import CallMeConfig
 from .campaign import CampaignService, CampaignStore, load_campaigns, store_from_env
 from .engine import CallSession
 from .live import LiveHub
@@ -138,14 +139,18 @@ def create(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     memory = trainee_memory if trainee_memory is not None else memory_from_env()
     log.info("trainee memory: %s", "on" if memory else "off (no PRETEXTER_TRAINEE_SALT)")
+    call_me_cfg = CallMeConfig.optional_from_env() if token else None
     dashboard.mount(
         app,
         hub or LiveHub(),
         token,
         settings.origin_verify_secret,
         team=memory.roster if memory else None,
+        call_me=call_me_cfg,
     )
     app.state.live_hub = hub
+    n_allowed = len(call_me_cfg.allowlist) if call_me_cfg else 0
+    log.info("call-me button: %s", f"on, {n_allowed} numbers" if call_me_cfg else "off")
     log.info("dashboard: %s", "on at /dashboard" if token else "off (no PRETEXTER_DASHBOARD_TOKEN)")
 
     def factory(call: RelayCall) -> PretexterCall:

@@ -37,6 +37,42 @@ opens automatically.
 Locally: `PRETEXTER_DASHBOARD_TOKEN=$(openssl rand -hex 20) uvicorn --factory pretexter.server:create`,
 then open `http://localhost:8080/dashboard?key=...`.
 
+## "Call me" button
+
+A select and a **Call me** button in the header make Pretexter ring an allow-listed phone, so a
+judge or tester outside the US (who cannot dial the toll-free number) can take a call. It is
+off unless the four parameters below exist and the repo variable `CALL_ME_ENABLED` is `true`.
+
+Set it up once (the owner, from a shell; values are read without echo and never committed):
+
+```bash
+P=/pretexter-demo
+read -rs SID;  aws ssm put-parameter --type SecureString --name $P/twilio-account-sid    --value "$SID"
+read -rs KEY;  aws ssm put-parameter --type SecureString --name $P/twilio-api-key-sid    --value "$KEY"
+read -rs SEC;  aws ssm put-parameter --type SecureString --name $P/twilio-api-key-secret --value "$SEC"
+read -rs NUMS; aws ssm put-parameter --type SecureString --name $P/call-allowlist        --value "$NUMS"
+unset SID KEY SEC NUMS
+```
+
+- Use a Twilio **API key** (Console, Account, API keys; Standard), not the auth token, so it can
+  be revoked on its own. Rotate it by creating a new key, updating the parameter, forcing a new
+  deployment, then deleting the old key.
+- `call-allowlist` is comma-separated E.164 numbers, e.g. `+447700900123,+15555550100`.
+- Then set the repo variable `CALL_ME_ENABLED=true` and re-run the deploy.
+
+Guards:
+- Only signed-in dashboard viewers see it. The page gets masked numbers (`*********123`) and
+  posts an index, so no phone number reaches the browser or can be typed in.
+- One call per 60 s and 10 per rolling hour, across all viewers (`CallLimiter`), plus the
+  600 s call time limit and Twilio geo permissions (UK and US only).
+- POST needs `Content-Type: application/json` and, when the browser sends it,
+  `Sec-Fetch-Site: same-origin`, on top of the SameSite=Strict cookie.
+- Twilio errors are logged server-side with the number masked; the page only sees
+  "Twilio said no".
+
+The call itself is an ordinary outbound practice call (`pretexter/call_me.py`): Twilio fetches
+`/twiml`, the trainee hears the scenario menu, and the call shows up on the dashboard.
+
 ## Design and limits
 
 - **Off by default.** Without `PRETEXTER_DASHBOARD_TOKEN` (24 or more characters), every

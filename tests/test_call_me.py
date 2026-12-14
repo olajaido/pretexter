@@ -88,3 +88,91 @@ def test_outbound_api_webhook_passes_signature_check():
     assert r.status_code == 200
     assert "<ConversationRelay" in r.text
     assert json.dumps("wss://example.trycloudflare.com/relay")[1:-1] in r.text
+
+
+# -- dashboard "Call me" button ----------------------------------------------------------
+
+
+def _dash(call_me=None, limiter=None, client=None):
+    from fastapi import FastAPI
+
+    from pretexter import dashboard
+    from pretexter.live import LiveHub
+
+    app = FastAPI()
+    dashboard.mount(
+        app, LiveHub(), "t" * 32, None, call_me=call_me, limiter=limiter, twilio_client=client
+    )
+    tc = TestClient(app, base_url="https://testserver")
+    assert tc.get("/dashboard?key=" + "t" * 32, follow_redirects=False).status_code == 303
+    return tc
+
+
+JSON_SAME_SITE = {"content-type": "application/json", "sec-fetch-site": "same-origin"}
+
+
+def test_button_lists_only_masked_numbers_and_rings_by_slot():
+    from pretexter.call_me import CallLimiter
+
+    two = cfg(allowlist=frozenset({ALLOWED, "+15555550100"}))
+    fake = FakeClient()
+    tc = _dash(two, CallLimiter(), fake)
+    opts = tc.get("/dashboard/api/call-me").json()
+    assert opts["enabled"] is True
+    assert all(n.startswith("*") for n in opts["numbers"])
+    assert ALLOWED not in json.dumps(opts)  # never the full number
+    slot = next(i for i, n in enumerate(opts["numbers"]) if n.endswith("123"))
+    r = tc.post("/dashboard/api/call-me", json={"slot": slot}, headers=JSON_SAME_SITE)
+    assert r.status_code == 202 and r.json()["to"].endswith("123")
+    assert fake.calls.kwargs["to"] == ALLOWED
+
+
+def test_button_is_rate_limited_and_rejects_cross_site_and_bad_slots():
+    from pretexter.call_me import CallLimiter
+
+    t = [1000.0]
+    fake = FakeClient()
+    tc = _dash(cfg(), CallLimiter(min_gap_s=60, per_hour=2, clock=lambda: t[0]), fake)
+    url = "/dashboard/api/call-me"
+    assert tc.post(url, json={"slot": 9}, headers=JSON_SAME_SITE).status_code == 400
+    cross = {"content-type": "application/json", "sec-fetch-site": "cross-site"}
+    assert tc.post(url, json={"slot": 0}, headers=cross).status_code == 403
+    form = {"content-type": "application/x-www-form-urlencoded"}
+    assert tc.post(url, content="slot=0", headers=form).status_code == 403
+    assert fake.calls.kwargs is None
+    assert tc.post(url, json={"slot": 0}, headers=JSON_SAME_SITE).status_code == 202
+    r = tc.post(url, json={"slot": 0}, headers=JSON_SAME_SITE)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    t[0] += 61
+    assert tc.post(url, json={"slot": 0}, headers=JSON_SAME_SITE).status_code == 202
+    t[0] += 61
+    assert tc.post(url, json={"slot": 0}, headers=JSON_SAME_SITE).status_code == 429  # hourly cap
+
+
+def test_button_needs_sign_in_and_is_off_without_an_api_key(monkeypatch):
+    from fastapi import FastAPI
+
+    from pretexter import dashboard
+    from pretexter.live import LiveHub
+
+    app = FastAPI()
+    dashboard.mount(app, LiveHub(), "t" * 32, None, call_me=cfg())
+    anon = TestClient(app, base_url="https://testserver")
+    assert anon.post("/dashboard/api/call-me", json={"slot": 0}).status_code == 401
+    off = _dash(None)
+    assert off.get("/dashboard/api/call-me").json() == {"enabled": False, "numbers": []}
+    assert off.post("/dashboard/api/call-me", json={"slot": 0}).status_code == 404
+    monkeypatch.delenv("TWILIO_API_KEY_SECRET", raising=False)
+    assert CallMeConfig.optional_from_env() is None
+
+
+def test_twilio_failure_is_a_502_without_details():
+    class Boom:
+        class calls:  # noqa: N801
+            @staticmethod
+            def create(**_):
+                raise RuntimeError("AC... auth details")
+
+    tc = _dash(cfg(), None, Boom())
+    r = tc.post("/dashboard/api/call-me", json={"slot": 0}, headers=JSON_SAME_SITE)
+    assert r.status_code == 502 and "AC" not in r.text
