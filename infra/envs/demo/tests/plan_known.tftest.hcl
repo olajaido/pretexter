@@ -1,6 +1,9 @@
 # Regression: everything a count depends on must be known at plan (mocked providers, no AWS).
 # Fails with "Invalid count argument" if the service task policy uses apply-time ARNs.
 mock_provider "aws" {
+  mock_data "aws_ec2_managed_prefix_list" {
+    defaults = { id = "pl-3b927c52" }
+  }
   mock_data "aws_availability_zones" {
     defaults = { names = ["us-east-1a", "us-east-1b"] }
   }
