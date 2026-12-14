@@ -51,8 +51,17 @@ variable "desired_count" {
   default     = 1
 }
 
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+data "aws_region" "current" {}
+
 locals {
   name = "pretexter-demo"
+
+  # Built from plan-time values, not aws_dynamodb_table.campaigns.arn, so the task policy JSON is
+  # known at plan. The vendored service module uses it in a count, which must be known at plan.
+  campaigns_table     = "${local.name}-campaigns"
+  campaigns_table_arn = "arn:${data.aws_partition.current.partition}:dynamodb:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:table/${local.campaigns_table}"
 }
 
 module "network" {
@@ -77,7 +86,7 @@ resource "aws_sns_topic_subscription" "email" {
 
 resource "aws_dynamodb_table" "campaigns" {
   #checkov:skip=CKV_AWS_119:AWS-owned key is enough for fictional training transcripts; switch to a CMK for real customer data
-  name         = "${local.name}-campaigns"
+  name         = local.campaigns_table
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "code"
 
@@ -106,7 +115,7 @@ data "aws_iam_policy_document" "task" {
   statement {
     sid       = "Campaigns"
     actions   = ["dynamodb:GetItem", "dynamodb:PutItem"]
-    resources = [aws_dynamodb_table.campaigns.arn]
+    resources = [local.campaigns_table_arn]
   }
 }
 
