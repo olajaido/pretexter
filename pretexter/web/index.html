@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pretexter · attacker's view</title>
+<link rel="stylesheet" href="/dashboard/static/app.css">
+<script src="/dashboard/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">PRETEXTER <span>attacker's view</span></div>
+  <div id="conn" class="conn">connecting…</div>
+</header>
+<div class="layout">
+  <nav class="calls">
+    <h2>Calls</h2>
+    <ul id="call-list"><li class="empty">No calls yet. Ring the line.</li></ul>
+  </nav>
+  <main class="call" id="call" hidden>
+    <section class="head">
+      <div>
+        <h1 id="title"></h1>
+        <p class="persona" id="persona"></p>
+      </div>
+      <div class="status"><span id="outcome" class="pill">in progress</span></div>
+    </section>
+    <ol class="ladder" id="ladder"></ol>
+    <section class="mission">
+      <div><h3>Pretext</h3><p id="pretext"></p></div>
+      <div><h3>Goal</h3><p id="goal"></p></div>
+    </section>
+    <section class="transcript" id="transcript" aria-live="polite"></section>
+  </main>
+  <aside class="notebook" id="notebook" hidden>
+    <section id="dossier-box" hidden>
+      <h2>Dossier from call 1</h2>
+      <p class="hint">Facts the trainee gave away, checked in code against their own words.</p>
+      <ul id="dossier"></ul>
+    </section>
+    <section>
+      <h2>Flagged disclosures</h2>
+      <p class="hint">Turns the classifier labelled as giving information away.</p>
+      <ul id="leaks"><li class="empty">None yet.</li></ul>
+    </section>
+    <section>
+      <h2>Controls</h2>
+      <p class="hint">Policy checks, ticked when the trainee does them.</p>
+      <ul id="controls"></ul>
+    </section>
+    <section id="score-box" hidden>
+      <h2>Score</h2>
+      <div class="score"><span id="score"></span><span id="band"></span></div>
+      <p id="headline"></p>
+      <p class="practise" id="practise"></p>
+    </section>
+    <section id="path-box" hidden>
+      <h2>Attack path</h2>
+      <ul id="path"></ul>
+    </section>
+  </aside>
+</div>
+</body>
+</html>

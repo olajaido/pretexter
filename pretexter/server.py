@@ -16,8 +16,10 @@ from fastapi import FastAPI
 
 from relay_core import RelayCall, RelaySettings, create_app
 
+from . import dashboard
 from .campaign import CampaignService, CampaignStore, load_campaigns, store_from_env
 from .engine import CallSession
+from .live import LiveHub
 from .llm import LLM
 from .scenario import ScenarioError, load_registry
 from .scoring import policy_by_id
@@ -95,6 +97,7 @@ def create(
     handler_kwargs: dict[str, Any] | None = None,
     scenario_key: str | None = None,
     campaign_store: CampaignStore | None = None,
+    dashboard_token: str | None = None,
 ) -> FastAPI:
     """`scenario_key` (or $PRETEXTER_SCENARIO) fixes the scenario; otherwise callers get a
     menu of every loaded pack. Packs and their scoring policies are validated here, at
@@ -125,15 +128,24 @@ def create(
     def make_session(setup: dict[str, Any], key: str | None) -> CallSession:
         return CallSession(registry[key or default_key], difficulty_from(setup), llm=shared_llm)
 
+    if settings is None:
+        settings = RelaySettings(relay_options=mark_relay_options())
+    # Upgrade B: the attacker's-eye dashboard, only when a token is configured.
+    token = dashboard.token_from_env() if dashboard_token is None else dashboard_token or None
+    hub = LiveHub() if token else None
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    dashboard.mount(app, hub or LiveHub(), token, settings.origin_verify_secret)
+    app.state.live_hub = hub
+    log.info("dashboard: %s", "on at /dashboard" if token else "off (no PRETEXTER_DASHBOARD_TOKEN)")
+
     def factory(call: RelayCall) -> PretexterCall:
         return PretexterCall(
             call,
             make_session=make_session,
             menu=menu,
             campaigns=campaigns,
+            live=hub,
             **(handler_kwargs or {}),
         )
 
-    if settings is None:
-        settings = RelaySettings(relay_options=mark_relay_options())
-    return create_app(factory, settings)
+    return create_app(factory, settings, app=app)

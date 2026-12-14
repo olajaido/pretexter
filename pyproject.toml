@@ -40,5 +40,6 @@ include = ["pretexter*", "relay_core*"]
 "pretexter.policies" = ["*.toml"]
 "pretexter.scenarios" = ["*.json"]
 "pretexter.campaigns" = ["*.json"]
+"pretexter.web" = ["*.html", "*.js", "*.css"]
 # Read at import time; without it the installed (container) build fails to start.
 "relay_core" = ["VERSION", "VENDORED_FROM"]
