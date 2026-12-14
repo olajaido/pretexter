@@ -493,3 +493,29 @@ def test_interrupting_the_genuine_person_does_not_touch_the_attackers_history():
         assert call.session.transcript == before and not call.session._pending_notes
 
     asyncio.run(go())
+
+
+class FakeDynamo:
+    def __init__(self):
+        self.items = {}
+
+    def put_item(self, TableName, Item):  # noqa: N803 (boto3 names)
+        self.items[Item["code"]["S"]] = Item
+
+    def get_item(self, TableName, Key, ConsistentRead, ProjectionExpression=None):  # noqa: N803
+        item = self.items.get(Key["code"]["S"])
+        return {"Item": item} if item else {}
+
+
+def test_dynamo_store_round_trip_and_expiry():
+    from pretexter.campaign import DynamoCampaignStore
+
+    store = DynamoCampaignStore("t", client=FakeDynamo())
+    svc = CampaignService(load_campaigns(""), load_registry(""), store)
+    c = svc.start("sam-patel-takeover")
+    assert store.exists(c.code) and store.get(c.code).code == c.code
+    assert store.client.items[c.code]["expires_at"]["N"] == str(int(c.expires_at))
+    assert store.get("../x") is None
+    c.expires_at = time.time() - 1
+    store.put(c)
+    assert store.get(c.code) is None

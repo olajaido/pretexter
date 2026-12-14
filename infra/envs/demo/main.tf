@@ -1,0 +1,170 @@
+# Pretexter demo environment (us-east-1). Applied only by CI's apply job in the "demo"
+# GitHub environment (owner approval), or by the owner locally. See docs/deploy.md.
+terraform {
+  required_version = ">= 1.10"
+  required_providers {
+    aws    = { source = "hashicorp/aws", version = "~> 6.75" }
+    random = { source = "hashicorp/random", version = "~> 3.9" }
+  }
+  # Native S3 locking (no DynamoDB lock table). Bucket and KMS key come from backend.hcl:
+  #   terraform init -backend-config=backend.hcl
+  backend "s3" {
+    key          = "pretexter/demo/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+  default_tags {
+    tags = {
+      Project     = "pretexter"
+      Environment = "demo"
+      Owner       = var.owner
+      ManagedBy   = "terraform"
+      CostCentre  = "hackathon"
+    }
+  }
+}
+
+variable "owner" {
+  description = "Tag value for Owner."
+  type        = string
+}
+
+variable "image_tag" {
+  description = "Immutable image tag (the git SHA CI built). Never latest."
+  type        = string
+}
+
+variable "alarm_email" {
+  description = "Where alarms go. Confirm the SNS subscription email after the first apply."
+  type        = string
+  sensitive   = true
+}
+
+variable "desired_count" {
+  description = "Running tasks. Set 0 to pause the service (and its Fargate cost) between demos."
+  type        = number
+  default     = 1
+}
+
+locals {
+  name = "pretexter-demo"
+}
+
+module "network" {
+  source = "../../modules/network"
+  name   = local.name
+}
+
+# ---- alarms ---------------------------------------------------------------------------------
+
+resource "aws_sns_topic" "alarms" {
+  name              = "${local.name}-alarms"
+  kms_master_key_id = "alias/aws/sns"
+}
+
+resource "aws_sns_topic_subscription" "email" {
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alarm_email
+}
+
+# ---- campaign store -------------------------------------------------------------------------
+
+resource "aws_dynamodb_table" "campaigns" {
+  #checkov:skip=CKV_AWS_119:AWS-owned key is enough for fictional training transcripts; switch to a CMK for real customer data
+  name         = "${local.name}-campaigns"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "code"
+
+  attribute {
+    name = "code"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  deletion_protection_enabled = true
+}
+
+data "aws_iam_policy_document" "task" {
+  statement {
+    sid       = "Campaigns"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.campaigns.arn]
+  }
+}
+
+# ---- secrets: created by the owner, never in Terraform or state -----------------------------
+#   docs/deploy.md: aws ssm put-parameter --type SecureString --name /pretexter-demo/...
+data "aws_ssm_parameter" "twilio_auth_token" {
+  name            = "/${local.name}/twilio-auth-token"
+  with_decryption = false
+}
+
+data "aws_ssm_parameter" "anthropic_api_key" {
+  name            = "/${local.name}/anthropic-api-key"
+  with_decryption = false
+}
+
+# ---- service --------------------------------------------------------------------------------
+
+module "service" {
+  source                = "../../modules/fargate-wss-service"
+  name                  = local.name
+  vpc_id                = module.network.vpc_id
+  vpc_cidr              = module.network.vpc_cidr
+  private_subnet_ids    = module.network.private_subnet_ids
+  image_tag             = var.image_tag
+  desired_count         = var.desired_count
+  cpu                   = 512 # spoken debrief + written scorecard threads alongside live turns
+  memory                = 1024
+  cpu_architecture      = "ARM64"
+  edge_mode             = "cloudfront_default"
+  alarm_topic_arn       = aws_sns_topic.alarms.arn
+  task_role_policy_json = data.aws_iam_policy_document.task.json
+  environment = {
+    PRETEXTER_LOG_LEVEL            = "INFO"
+    PRETEXTER_CAMPAIGN_TABLE       = aws_dynamodb_table.campaigns.name
+    PRETEXTER_TURN_DETECTION       = "true"
+    PRETEXTER_TURN_MIN_SILENCE     = "600"
+    PRETEXTER_GENUINE_TTS_PROVIDER = "ElevenLabs"
+    PRETEXTER_GENUINE_VOICE        = "21m00Tcm4TlvDq8ikWAM"
+  }
+  secrets = {
+    TWILIO_AUTH_TOKEN = data.aws_ssm_parameter.twilio_auth_token.arn
+    ANTHROPIC_API_KEY = data.aws_ssm_parameter.anthropic_api_key.arn
+  }
+}
+
+output "public_base_url" {
+  description = "Point the Twilio number's voice webhook at <this>/twiml (POST)."
+  value       = module.service.public_base_url
+}
+
+output "ecr_repository_url" {
+  value = module.service.ecr_repository_url
+}
+
+output "cluster_name" {
+  value = module.service.cluster_name
+}
+
+output "service_name" {
+  value = module.service.service_name
+}

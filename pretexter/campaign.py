@@ -413,7 +413,55 @@ class FileCampaignStore:
             return False
 
 
+class DynamoCampaignStore:
+    """One item per campaign: code (partition key), the record as JSON, and expires_at as
+    the table's TTL attribute. Used on AWS, where the container filesystem is read-only."""
+
+    def __init__(self, table: str, client=None) -> None:
+        if client is None:
+            import boto3  # only needed on AWS (pip install '.[aws]')
+
+            client = boto3.client("dynamodb")
+        self.table, self.client = table, client
+
+    def put(self, c: Campaign) -> None:
+        self.client.put_item(
+            TableName=self.table,
+            Item={
+                "code": {"S": c.code},
+                "record": {"S": c.model_dump_json()},
+                "expires_at": {"N": str(int(c.expires_at))},
+            },
+        )
+
+    def get(self, code: str) -> Campaign | None:
+        if not re.fullmatch(rf"\d{{{CODE_DIGITS}}}", code):
+            return None
+        item = self.client.get_item(
+            TableName=self.table, Key={"code": {"S": code}}, ConsistentRead=True
+        ).get("Item")
+        if not item:
+            return None
+        c = Campaign.model_validate_json(item["record"]["S"])
+        # TTL deletion can lag by hours, so expiry is also checked here.
+        return c if c.expires_at > time.time() else None
+
+    def exists(self, code: str) -> bool:
+        item = self.client.get_item(
+            TableName=self.table,
+            Key={"code": {"S": code}},
+            ProjectionExpression="code",
+            ConsistentRead=True,
+        ).get("Item")
+        return item is not None
+
+
+TABLE_ENV = "PRETEXTER_CAMPAIGN_TABLE"
+
+
 def store_from_env() -> CampaignStore:
+    if table := os.environ.get(TABLE_ENV):
+        return DynamoCampaignStore(table)
     return FileCampaignStore(os.environ.get(STORE_DIR_ENV, DEFAULT_STORE_DIR))
 
 
