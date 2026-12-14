@@ -199,7 +199,6 @@ module "service" {
   source                = "../../modules/fargate-wss-service"
   name                  = local.name
   vpc_id                = module.network.vpc_id
-  vpc_cidr              = module.network.vpc_cidr
   private_subnet_ids    = module.network.private_subnet_ids
   image_tag             = var.image_tag
   desired_count         = var.desired_count
@@ -208,6 +207,7 @@ module "service" {
   cpu_architecture      = "ARM64"
   edge_mode             = "cloudfront_default"
   alarm_topic_arn       = aws_sns_topic.alarms.arn
+  attach_task_policy    = true
   task_role_policy_json = data.aws_iam_policy_document.task.json
   environment = {
     PRETEXTER_LOG_LEVEL            = "INFO"
@@ -227,31 +227,13 @@ module "service" {
 }
 
 # ---- edge to ALB ---------------------------------------------------------------------------
-# CloudFront VPC origins connect from CloudFront's origin-facing addresses, not from inside the
-# VPC, so the vendored module's VPC-CIDR ingress rule alone gives a 504 at the edge. AWS docs:
-# allow the managed prefix list com.amazonaws.global.cloudfront.origin-facing (or the
-# CloudFront-VPCOrigins-Service-SG). The ALB stays internal; only CloudFront can route to it,
-# and the app still rejects requests without the secret origin header.
-# Remove once the module ships this rule upstream (awaab-line relay_core/modules > v0.1.0).
-
-data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
-  name = "com.amazonaws.global.cloudfront.origin-facing"
-}
-
-data "aws_security_group" "alb" {
-  vpc_id = module.network.vpc_id
-  name   = "${local.name}-alb"
-
-  depends_on = [module.service]
-}
-
-resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
-  security_group_id = data.aws_security_group.alb.id
-  description       = "CloudFront VPC origin (origin-facing prefix list)"
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+# Since module v0.1.1 the service module owns the CloudFront origin-facing ingress rule. This
+# block moves the rule we created here into the module's address, so Terraform neither destroys
+# nor re-creates it (re-creating an identical rule can fail as a duplicate). Keep it at least
+# until every state that had the root rule has been applied once; it is harmless afterwards.
+moved {
+  from = aws_vpc_security_group_ingress_rule.alb_from_cloudfront
+  to   = module.service.aws_vpc_security_group_ingress_rule.alb_from_cloudfront
 }
 
 output "public_base_url" {
