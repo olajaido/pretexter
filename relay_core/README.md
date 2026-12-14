@@ -11,18 +11,23 @@ Owned by `awaab-line`. Other projects vendor it at a tag (see `VERSION`); change
 ```python
 from relay_core import BaseHandler, RelaySettings, create_app
 
-class Agent(BaseHandler):                       # one instance per call
+
+class Agent(BaseHandler):  # one instance per call
     async def on_setup(self, setup: dict): ...
-    async def on_prompt(self, text: str):       # caller finished speaking (last=true only)
+    async def on_prompt(self, text: str):  # caller finished speaking (last=true only)
         await self.call.send_text("Thanks. ", last=False)
         await self.call.send_text("Logging that now.", last=True)
+
     async def on_interrupt(self, heard: str, duration_ms: int): ...
     async def on_dtmf(self, digit: str): ...
-    async def on_silence(self): ...             # caller silent after the agent finished speaking
+    async def on_silence(self): ...  # caller silent after the agent finished speaking
     async def on_error(self, description: str): ...
     async def on_close(self): ...
 
-app = create_app(Agent, RelaySettings(relay_options={"voice": "en-GB-...", "welcome_greeting": "..."}))
+
+app = create_app(
+    Agent, RelaySettings(relay_options={"voice": "en-GB-...", "welcome_greeting": "..."})
+)
 ```
 
 Handler to Twilio (`self.call`): `send_text(token, *, last, interruptible=True, preemptible=False)`,
@@ -53,3 +58,27 @@ set when the caller barges in; text sent after that in the same turn is dropped.
 
 Call state lives in the task's memory, so a reconnect must reach the same task. With one task this
 always holds. With more than one, move call state to a shared store before scaling out.
+
+## Changes
+
+### v0.1.2
+
+- `RelayCall.schedule_turn(fn, *args)`: queue a turn for an event that arrives outside the
+  WebSocket (an upload, a timer), serialised with prompts like any other turn.
+
+### v0.1.1 (14 Dec 2026): fixes from Pretexter's first deploy
+
+- **ALB ingress (Terraform module):** the rule `alb_from_vpc` (VPC CIDR) is replaced by
+  `alb_from_cloudfront`, which uses the managed prefix list
+  `com.amazonaws.global.cloudfront.origin-facing`. CloudFront VPC origins connect from that range,
+  so the old rule gave 504s at the edge. `vpc_cidr` is now optional and unused.
+  *Upgrading a stack that added its own prefix-list rule in the root:* move it into the module
+  instead of deleting it, or the apply hits a duplicate-rule error:
+  `moved { from = aws_vpc_security_group_ingress_rule.alb_from_cloudfront  to = module.service.aws_vpc_security_group_ingress_rule.alb_from_cloudfront }`
+  (the module's copy must use the same prefix list, port 80, TCP).
+- **Task policy (Terraform module):** new `attach_task_policy` bool drives the count, so a
+  `task_role_policy_json` that references ARNs created in the same apply plans cleanly. Callers
+  that pass a policy must now also set `attach_task_policy = true`; a precondition catches the
+  opposite mistake.
+- **Packaging:** consumers must ship `relay_core/VERSION` (and `VENDORED_FROM`) as package data,
+  because `relay_core` reads it at import.

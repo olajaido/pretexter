@@ -6,7 +6,7 @@ flowchart LR
   tw -- "WSS (setup, prompt, interrupt, dtmf)" --> cf[CloudFront<br/>default domain, WAF, TLS]
   browser([Trainer browser]) -- "HTTPS, SSE (dashboard)" --> cf
   cf -- "VPC origin + secret origin header" --> alb[Internal ALB<br/>SG: CloudFront origin-facing prefix list]
-  alb --> app[ECS Fargate ARM64, private subnets, non-root<br/>relay_core v0.1.0 + Pretexter]
+  alb --> app[ECS Fargate ARM64, private subnets, non-root<br/>relay_core v0.1.2 + Pretexter]
   app -- "attacker: Sonnet 5.5, thinking off<br/>classifier, coach, leak extraction: Opus 5.5" --> claude[(Claude API)]
   app --> ddb[(DynamoDB, TTL<br/>campaign codes, trainee memory, roster)]
   app --> ssm[(SSM SecureString, KMS<br/>Anthropic key, Twilio token, origin secret,<br/>dashboard token, trainee salt)]
