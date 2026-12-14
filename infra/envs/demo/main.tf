@@ -1,10 +1,10 @@
 # Pretexter demo environment (us-east-1). Applied only by CI's apply job in the "demo"
 # GitHub environment (owner approval), or by the owner locally. See docs/deploy.md.
 terraform {
-  required_version = ">= 1.10"
+  required_version = "= 1.14.2"
   required_providers {
-    aws    = { source = "hashicorp/aws", version = "~> 6.75" }
-    random = { source = "hashicorp/random", version = "~> 3.9" }
+    aws    = { source = "hashicorp/aws", version = "= 6.75.0" }
+    random = { source = "hashicorp/random", version = "= 3.9.1" }
   }
   # Native S3 locking (no DynamoDB lock table). Bucket and KMS key come from backend.hcl:
   #   terraform init -backend-config=backend.hcl

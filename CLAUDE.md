@@ -44,7 +44,8 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
 
 ## Conventions
 - Python 3.12, ruff (line length 100), pytest. Tests must stay offline (use FakeLLM).
-- Terraform: modules plus environments, remote state in S3 with locking, all resources tagged
+- Terraform: exact version pins and committed lock files (HCSEC-2026-64, docs/deploy.md); never
+  `init -upgrade`. Modules plus environments, remote state in S3 with locking, all resources tagged
   (Project=pretexter, Environment, Owner, ManagedBy=terraform). Plan in CI, apply behind a manual gate.
 - Containers: pinned image tags, multi-stage build, non-root user, .dockerignore.
 

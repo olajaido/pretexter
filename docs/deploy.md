@@ -42,14 +42,15 @@ Fargate line. NAT and ALB keep billing until `terraform destroy`.
 
 ## One-time setup (you)
 
-Needs Terraform 1.10 or later, AWS CLI v2, and admin access to the account
+Needs Terraform **exactly 1.14.2** (see Supply chain pins below), AWS CLI v2, and admin access to the account
 (`aws sso login --profile <p>; export AWS_PROFILE=<p>`).
 
 **1. Bootstrap**
 
 ```bash
 cd infra/bootstrap
-terraform init
+terraform version         # must say v1.14.2
+terraform init -lockfile=readonly   # never -upgrade
 terraform apply -var owner=<your-handle>
 # If awaab-line's bootstrap already created the GitHub OIDC provider in this account, add:
 #   -var create_github_oidc_provider=false
@@ -57,7 +58,8 @@ terraform output        # note the four values
 ```
 
 Keep `infra/bootstrap/terraform.tfstate` safe. It is gitignored, and it only describes the
-bucket and roles, with no secrets. Commit `infra/bootstrap/.terraform.lock.hcl`.
+bucket and roles, with no secrets. The lock files are already committed; if `init` wants to
+change one, stop and ask (see below).
 
 **2. Secrets into SSM.** Nothing is echoed, nothing goes to shell history, and the value never
 appears in the process list.
@@ -87,6 +89,35 @@ rotate, re-run with `--overwrite`, then force a new deployment (`aws ecs update-
     from the bootstrap output.
   - `OWNER`: your handle.
 - Secrets and variables → Actions → **Secrets**: `ALARM_EMAIL`.
+
+## Supply chain pins (HCSEC-2026-64)
+
+HashiCorp disclosed a CI breach in December 2026 (HCSEC-2026-64). The intrusion began on 5 Dec 2026
+and the attackers took release-signing keys and registry credentials. `terraform-provider-aws`
+is on the affected-repository list. No malicious release has been found, and key rotation is
+not yet confirmed. HashiCorp's advice is to use only releases published before 5 Dec 2026, pin
+exact versions, commit lock files, and avoid `-upgrade` until rotation is done.
+
+What this repo pins, and when each artefact was published (Last-Modified on releases.hashicorp.com):
+
+| Artefact | Pin | Published |
+|---|---|---|
+| Terraform CLI | `= 1.14.2` (`required_version`, CI `TF_VERSION`) | 11 Dec 2025 |
+| hashicorp/aws | `= 6.75.0` | 3 Dec 2026 |
+| hashicorp/random | `= 3.9.1` | 11 Sep 2026 |
+| hashicorp/setup-terraform action | commit `b9cd54a` (v3) | 19 Aug 2024 |
+
+- `.terraform.lock.hcl` is committed in `infra/bootstrap` and `infra/envs/demo`. It holds `h1:`
+  hashes for linux_amd64, darwin_arm64 and darwin_amd64 (computed from zips checked against the
+  release `SHA256SUMS`) plus `zh:` hashes for every platform. `init` fails if a download does not
+  match.
+- CI runs `terraform init -lockfile=readonly`, so a run can never rewrite the lock.
+- All GitHub Actions in `deploy.yml` are pinned to commit SHAs, not moving tags.
+- The vendored modules allow `>= 6.0, < 7.0`; the root's exact pin wins.
+- Do not add Dependabot or Renovate for Terraform until HashiCorp confirms the new signing key.
+  To upgrade later: pick a release published after rotation, check its `SHA256SUMS` signature
+  against the new key, run `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64
+  -platform=darwin_amd64`, and review the lock diff in a PR.
 
 ## Deploying (CI)
 
