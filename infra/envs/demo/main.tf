@@ -161,6 +161,34 @@ module "service" {
   }
 }
 
+# ---- edge to ALB ---------------------------------------------------------------------------
+# CloudFront VPC origins connect from CloudFront's origin-facing addresses, not from inside the
+# VPC, so the vendored module's VPC-CIDR ingress rule alone gives a 504 at the edge. AWS docs:
+# allow the managed prefix list com.amazonaws.global.cloudfront.origin-facing (or the
+# CloudFront-VPCOrigins-Service-SG). The ALB stays internal; only CloudFront can route to it,
+# and the app still rejects requests without the secret origin header.
+# Remove once the module ships this rule upstream (awaab-line relay_core/modules > v0.1.0).
+
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+data "aws_security_group" "alb" {
+  vpc_id = module.network.vpc_id
+  name   = "${local.name}-alb"
+
+  depends_on = [module.service]
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
+  security_group_id = data.aws_security_group.alb.id
+  description       = "CloudFront VPC origin (origin-facing prefix list)"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
 output "public_base_url" {
   description = "Point the Twilio number's voice webhook at <this>/twiml (POST)."
   value       = module.service.public_base_url
