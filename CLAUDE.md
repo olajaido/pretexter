@@ -41,7 +41,7 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
 - AWS us-east-1. ECS Fargate in private subnets behind an internal ALB, reached through a
   CloudFront VPC origin (default domain, WAF on the distribution, secret origin header). No public ALB. DynamoDB with TTL for
   call records, CloudWatch for logs, metrics and alarms. GitHub OIDC for deploys (no long-lived keys).
-- Shared core vendored at relay_core v0.1.2 (see relay_core/VERSION; ruff excludes it).
+- Shared core vendored at relay_core v0.1.3 (see relay_core/VERSION; ruff excludes it).
 - Separate repo per hackathon project. The shared voice core (`relay_core/`) and Terraform module
   (`infra/modules/fargate-wss-service/`) are vendored at a tagged version from the Awaab Line
   project. Do not edit vendored code here; change it upstream and re-sync.
