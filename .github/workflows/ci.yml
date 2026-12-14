@@ -28,6 +28,23 @@ jobs:
       - run: ruff format --check .
       - run: pytest -q
 
+  terraform-test:
+    # Offline: mocked providers, no AWS credentials, pinned Terraform and lock files.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3, Aug 2024
+        with:
+          terraform_version: 1.14.2
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra
+      - working-directory: infra/envs/demo
+        run: |
+          terraform init -backend=false -lockfile=readonly -input=false
+          terraform validate
+          terraform test
+
   secrets-scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
