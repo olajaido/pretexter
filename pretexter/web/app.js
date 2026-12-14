@@ -33,7 +33,7 @@ function resetView() {
   state = { stages: [], controls: [], seen: new Set(), soft: 0, leaks: 0 };
   for (const id of ["transcript", "ladder", "dossier", "controls", "path"]) $(id).replaceChildren();
   $("leaks").replaceChildren(el("li", "empty", "None yet."));
-  for (const id of ["score-box", "path-box", "dossier-box"]) $(id).hidden = true;
+  for (const id of ["score-box", "path-box", "dossier-box", "focus"]) $(id).hidden = true;
   setOutcome("in_progress");
 }
 
@@ -89,6 +89,9 @@ const handlers = {
     $("persona").textContent = `Caller: ${e.persona} · ${e.org} · difficulty ${e.difficulty}` +
       (e.target ? ` · target: ${e.target}` : "");
     $("pretext").textContent = e.pretext;
+    const f = $("focus");
+    f.hidden = !e.focus;
+    if (e.focus) f.textContent = `Aimed at this trainee's weak spot: ${STAGE_LABEL[e.focus] || human(e.focus)} (from ${e.earlier_calls} earlier call${e.earlier_calls === 1 ? "" : "s"})`;
     $("goal").textContent = e.goal;
     state.stages = e.stages;
     for (const s of e.stages) {

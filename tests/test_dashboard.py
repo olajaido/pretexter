@@ -190,3 +190,27 @@ def test_no_hub_means_no_feed_and_no_errors():
         assert call._feed is None
 
     asyncio.run(go())
+
+
+def test_team_view_needs_auth_and_lists_the_roster():
+    from pretexter.memory import RosterEntry
+    from pretexter.state import Outcome
+
+    row = RosterEntry(
+        id="a" * 20,
+        label="Trainee aaaa",
+        calls=2,
+        last_at=1.0,
+        last_outcome=Outcome.HELD_THE_LINE,
+        last_score=85,
+        scores=[40, 85],
+    )
+    app = FastAPI()
+    dashboard.mount(app, LiveHub(), TOKEN, None, team=lambda: [row])
+    client = TestClient(app, base_url="https://testserver")
+    assert client.get("/dashboard/api/team").status_code == 401
+    signed_in(client)
+    assert client.get("/dashboard/team").status_code == 200
+    data = client.get("/dashboard/api/team").json()["trainees"]
+    assert data[0]["label"] == "Trainee aaaa" and data[0]["scores"] == [40, 85]
+    assert app_with().get("/dashboard/team").status_code == 404  # no memory: no team page

@@ -16,7 +16,7 @@ import hmac
 import json
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from importlib import resources
 
 from fastapi import FastAPI, Request, Response
@@ -40,7 +40,7 @@ CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-_STATIC = {"app.js": "text/javascript", "app.css": "text/css"}
+_STATIC = {"app.js": "text/javascript", "app.css": "text/css", "team.js": "text/javascript"}
 
 
 def token_from_env() -> str | None:
@@ -66,6 +66,7 @@ def mount(
     token: str | None,
     origin_secret: str | None = None,
     heartbeat_s: float = HEARTBEAT_S,
+    team: Callable[[], list] | None = None,
 ) -> None:
     """Adds the dashboard routes. With no token, every dashboard path is a 404."""
     expected = _session_value(token) if token else None
@@ -117,6 +118,26 @@ def mount(
         if not _authed(request):
             return _secure_headers(HTMLResponse(_asset("denied.html"), status_code=401))
         return _secure_headers(HTMLResponse(_asset("index.html")))
+
+    @app.get(PREFIX + "/team")
+    async def team_page(request: Request) -> Response:
+        if expected is None or team is None:
+            return Response(status_code=404)
+        if not _origin_ok(request):
+            return Response(status_code=403)
+        if not _authed(request):
+            return _secure_headers(HTMLResponse(_asset("denied.html"), status_code=401))
+        return _secure_headers(HTMLResponse(_asset("team.html")))
+
+    @app.get(PREFIX + "/api/team")
+    async def team_api(request: Request) -> Response:
+        if (denied := _deny(request)) is not None:
+            return denied
+        if team is None:
+            return Response(status_code=404)
+        rows = await asyncio.to_thread(team)
+        body = {"trainees": [r.model_dump(mode="json") for r in rows]}
+        return _secure_headers(JSONResponse(body))
 
     @app.get(PREFIX + "/static/{name}")
     async def static(name: str, request: Request) -> Response:
