@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Stre
 
 from relay_core import security
 
+from .call_me import CallLimiter, CallMeConfig, CallMeError, mask, place_call
 from .live import LiveHub
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,9 @@ def mount(
     origin_secret: str | None = None,
     heartbeat_s: float = HEARTBEAT_S,
     team: Callable[[], list] | None = None,
+    call_me: CallMeConfig | None = None,
+    limiter: CallLimiter | None = None,
+    twilio_client=None,
 ) -> None:
     """Adds the dashboard routes. With no token, every dashboard path is a 404."""
     expected = _session_value(token) if token else None
@@ -138,6 +142,50 @@ def mount(
         rows = await asyncio.to_thread(team)
         body = {"trainees": [r.model_dump(mode="json") for r in rows]}
         return _secure_headers(JSONResponse(body))
+
+    limiter = limiter or CallLimiter()
+
+    def _same_origin(request: Request) -> bool:
+        # The cookie is SameSite=Strict already; this also blocks a cross-site form POST if a
+        # browser ignores that. JSON content type forces a CORS preflight we never answer.
+        site = request.headers.get("sec-fetch-site")
+        if site is not None and site != "same-origin":
+            return False
+        return request.headers.get("content-type", "").startswith("application/json")
+
+    @app.get(PREFIX + "/api/call-me")
+    async def call_me_options(request: Request) -> Response:
+        if (denied := _deny(request)) is not None:
+            return denied
+        numbers = call_me.slots() if call_me else []
+        return _secure_headers(JSONResponse({"enabled": bool(call_me), "numbers": numbers}))
+
+    @app.post(PREFIX + "/api/call-me")
+    async def call_me_now(request: Request) -> Response:
+        if (denied := _deny(request)) is not None:
+            return denied
+        if call_me is None:
+            return Response(status_code=404)
+        if not _same_origin(request):
+            return Response(status_code=403)
+        try:
+            body = await request.json()
+            to = call_me.number_for_slot(int(body.get("slot")))
+        except (ValueError, TypeError, AttributeError, CallMeError):
+            return _secure_headers(JSONResponse({"error": "pick a number"}, status_code=400))
+        wait = limiter.try_acquire()
+        if wait:
+            msg = f"one call at a time: try again in {int(wait) + 1} s"
+            resp = JSONResponse({"error": msg}, status_code=429)
+            resp.headers["Retry-After"] = str(int(wait) + 1)
+            return _secure_headers(resp)
+        try:
+            sid = await asyncio.to_thread(place_call, call_me, to, twilio_client)
+        except Exception:
+            log.exception("call-me: Twilio rejected the call to %s", mask(to))
+            return _secure_headers(JSONResponse({"error": "Twilio said no"}, status_code=502))
+        log.info("call-me: ringing %s, CallSid %s", mask(to), sid)
+        return _secure_headers(JSONResponse({"status": "ringing", "to": mask(to)}, status_code=202))
 
     @app.get(PREFIX + "/static/{name}")
     async def static(name: str, request: Request) -> Response:

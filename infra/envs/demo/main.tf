@@ -45,6 +45,22 @@ variable "alarm_email" {
   sensitive   = true
 }
 
+variable "call_me_enabled" {
+  description = "Dashboard 'Call me' button. Needs the four call-me SSM parameters (docs/dashboard.md) to exist first."
+  type        = bool
+  default     = false
+}
+
+variable "from_number" {
+  description = "Twilio number outbound practice calls come from (E.164). Public: it is the demo line."
+  type        = string
+  default     = "+18773062981"
+  validation {
+    condition     = can(regex("^\\+[1-9][0-9]{7,14}$", var.from_number))
+    error_message = "from_number must be E.164, e.g. +18773062981."
+  }
+}
+
 variable "desired_count" {
   description = "Running tasks. Set 0 to pause the service (and its Fargate cost) between demos."
   type        = number
@@ -155,6 +171,23 @@ data "aws_ssm_parameter" "twilio_auth_token" {
   with_decryption = false
 }
 
+# "Call me" button (owner-created SecureStrings; a revocable Twilio API key, not the auth token).
+# The allow-list is personal phone numbers, so it lives in SSM, not in the repo or tfvars.
+locals {
+  call_me_params = var.call_me_enabled ? {
+    TWILIO_ACCOUNT_SID       = "twilio-account-sid"
+    TWILIO_API_KEY_SID       = "twilio-api-key-sid"
+    TWILIO_API_KEY_SECRET    = "twilio-api-key-secret"
+    PRETEXTER_CALL_ALLOWLIST = "call-allowlist"
+  } : {}
+}
+
+data "aws_ssm_parameter" "call_me" {
+  for_each        = local.call_me_params
+  name            = "/${local.name}/${each.value}"
+  with_decryption = false
+}
+
 data "aws_ssm_parameter" "anthropic_api_key" {
   name            = "/${local.name}/anthropic-api-key"
   with_decryption = false
@@ -183,13 +216,14 @@ module "service" {
     PRETEXTER_TURN_MIN_SILENCE     = "600"
     PRETEXTER_GENUINE_TTS_PROVIDER = "ElevenLabs"
     PRETEXTER_GENUINE_VOICE        = "21m00Tcm4TlvDq8ikWAM"
+    PRETEXTER_FROM_NUMBER          = var.from_number
   }
-  secrets = {
+  secrets = merge({
     TWILIO_AUTH_TOKEN         = data.aws_ssm_parameter.twilio_auth_token.arn
     ANTHROPIC_API_KEY         = data.aws_ssm_parameter.anthropic_api_key.arn
     PRETEXTER_DASHBOARD_TOKEN = aws_ssm_parameter.dashboard_token.arn
     PRETEXTER_TRAINEE_SALT    = aws_ssm_parameter.trainee_salt.arn
-  }
+  }, { for k, d in data.aws_ssm_parameter.call_me : k => d.arn })
 }
 
 # ---- edge to ALB ---------------------------------------------------------------------------

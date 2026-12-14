@@ -32,3 +32,14 @@ variables {
 run "plan" {
   command = plan
 }
+
+run "plan_with_call_me" {
+  command = plan
+  variables {
+    call_me_enabled = true
+  }
+  assert {
+    condition     = length(data.aws_ssm_parameter.call_me) == 4
+    error_message = "Call me needs the account SID, API key SID and secret, and the allow-list."
+  }
+}

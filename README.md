@@ -20,7 +20,8 @@ slides and a quiz. Pretexter makes it a phone call.
   "end simulation" at any time to stop.
 - **Watch:** the attacker's-eye dashboard at `https://<distribution>.cloudfront.net/dashboard`.
   The access key is in the Devpost testing notes.
-- **From outside the US:** `python -m pretexter.call_me +44...` rings an allow-listed number
+- **From outside the US:** press **Call me** on the dashboard to ring an allow-listed number
+  ([docs/dashboard.md](docs/dashboard.md)), or run `python -m pretexter.call_me +44...`
   ([docs/first-call.md](docs/first-call.md)).
 
 ## What it does

@@ -229,5 +229,45 @@ async function refresh() {
   if (!current && live) follow(live.id);
 }
 
+// "Call me": Pretexter rings an allow-listed number. The server only sends masked numbers and
+// takes an index, so no phone number is typed here or held by the page.
+async function setUpCallMe() {
+  let data;
+  try {
+    const r = await fetch("/dashboard/api/call-me", { credentials: "same-origin" });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch { return; }
+  if (!data.enabled || !data.numbers.length) return;
+  const sel = $("callme-to");
+  data.numbers.forEach((n, i) => {
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = n;
+    sel.append(o);
+  });
+  $("callme").hidden = false;
+  $("callme-go").addEventListener("click", async () => {
+    const btn = $("callme-go");
+    const msg = $("callme-msg");
+    btn.disabled = true;
+    msg.textContent = "dialling…";
+    try {
+      const r = await fetch("/dashboard/api/call-me", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slot: Number(sel.value) }),
+      });
+      const body = await r.json().catch(() => ({}));
+      msg.textContent = r.ok ? `ringing ${body.to}` : (body.error || `failed (${r.status})`);
+    } catch {
+      msg.textContent = "offline";
+    }
+    setTimeout(() => { btn.disabled = false; }, 5000);
+  });
+}
+
+setUpCallMe();
 refresh();
 setInterval(refresh, 3000);

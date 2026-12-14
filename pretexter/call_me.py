@@ -21,6 +21,9 @@ import argparse
 import os
 import re
 import sys
+import threading
+import time
+from collections import deque
 from dataclasses import dataclass
 
 E164 = re.compile(r"^\+[1-9]\d{7,14}$")
@@ -50,6 +53,24 @@ class CallMeConfig:
     from_number: str
     public_base_url: str
     allowlist: frozenset[str]
+
+    @classmethod
+    def optional_from_env(cls) -> CallMeConfig | None:
+        """For the server: None when the dashboard button is not set up (no API key)."""
+        if not os.environ.get("TWILIO_API_KEY_SECRET"):
+            return None
+        return cls.from_env()
+
+    def slots(self) -> list[str]:
+        """Allow-listed numbers in a fixed order, masked. The dashboard only ever sees these
+        masks and picks by index, so no number is typed into, or sent to, the browser."""
+        return [mask(n) for n in sorted(self.allowlist)]
+
+    def number_for_slot(self, slot: int) -> str:
+        ordered = sorted(self.allowlist)
+        if not 0 <= slot < len(ordered):
+            raise CallMeError("no such number")
+        return ordered[slot]
 
     @classmethod
     def from_env(cls) -> CallMeConfig:
@@ -97,6 +118,31 @@ def place_call(cfg: CallMeConfig, to: str, client=None) -> str:
         timeout=30,
     )
     return call.sid
+
+
+class CallLimiter:
+    """Caps outbound calls from the dashboard (toll fraud and cost guard, PRD S4): one call per
+    `min_gap_s` and at most `per_hour` in any rolling hour, across all viewers."""
+
+    def __init__(self, min_gap_s: float = 60.0, per_hour: int = 10, clock=time.monotonic):
+        self.min_gap_s = min_gap_s
+        self.per_hour = per_hour
+        self._clock = clock
+        self._times: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def try_acquire(self) -> float:
+        """0 if a call may go now (and records it), else seconds to wait."""
+        with self._lock:
+            now = self._clock()
+            while self._times and now - self._times[0] >= 3600:
+                self._times.popleft()
+            if self._times and now - self._times[-1] < self.min_gap_s:
+                return self.min_gap_s - (now - self._times[-1])
+            if len(self._times) >= self.per_hour:
+                return 3600 - (now - self._times[0])
+            self._times.append(now)
+            return 0.0
 
 
 def main(argv: list[str] | None = None) -> int:

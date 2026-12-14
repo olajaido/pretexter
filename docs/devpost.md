@@ -96,4 +96,5 @@ cloudfront, dynamodb, terraform, github-actions
   code, call again and choose "continue a campaign". Press 9 at any time on call 2.
 - Dashboard: `https://d2zt5s3eusf3o7.cloudfront.net/dashboard?key=<KEY>` (paste the key here
   when submitting, not in the repo). Open it before you call; it follows the newest call.
-- Outside the US: tell us your number and we will add it to the outbound allow-list.
+- Outside the US: tell us your number and we will add it to the allow-list, then press
+  "Call me" on the dashboard and Pretexter rings you.
