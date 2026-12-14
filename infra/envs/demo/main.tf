@@ -121,6 +121,35 @@ data "aws_iam_policy_document" "task" {
 
 # ---- secrets: created by the owner, never in Terraform or state -----------------------------
 #   docs/deploy.md: aws ssm put-parameter --type SecureString --name /pretexter-demo/...
+# Upgrade B: the dashboard key. Generated here (only CI and the owner can read state, which is
+# KMS-encrypted) so there is no manual step; read it with
+#   aws ssm get-parameter --name /pretexter-demo/dashboard-token --with-decryption
+resource "random_password" "dashboard_token" {
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "dashboard_token" {
+  name        = "/${local.name}/dashboard-token"
+  description = "Key for /dashboard?key=... (attacker's-eye view). Rotate: taint random_password."
+  type        = "SecureString"
+  value       = random_password.dashboard_token.result
+}
+
+# Upgrade C: trainees are identified by HMAC(phone number, this salt); the number is never
+# stored. Rotating the salt (taint) starts every trainee's history afresh.
+resource "random_password" "trainee_salt" {
+  length  = 48
+  special = false
+}
+
+resource "aws_ssm_parameter" "trainee_salt" {
+  name        = "/${local.name}/trainee-salt"
+  description = "HMAC salt for pseudonymous trainee ids (adaptive memory)."
+  type        = "SecureString"
+  value       = random_password.trainee_salt.result
+}
+
 data "aws_ssm_parameter" "twilio_auth_token" {
   name            = "/${local.name}/twilio-auth-token"
   with_decryption = false
@@ -156,8 +185,10 @@ module "service" {
     PRETEXTER_GENUINE_VOICE        = "21m00Tcm4TlvDq8ikWAM"
   }
   secrets = {
-    TWILIO_AUTH_TOKEN = data.aws_ssm_parameter.twilio_auth_token.arn
-    ANTHROPIC_API_KEY = data.aws_ssm_parameter.anthropic_api_key.arn
+    TWILIO_AUTH_TOKEN         = data.aws_ssm_parameter.twilio_auth_token.arn
+    ANTHROPIC_API_KEY         = data.aws_ssm_parameter.anthropic_api_key.arn
+    PRETEXTER_DASHBOARD_TOKEN = aws_ssm_parameter.dashboard_token.arn
+    PRETEXTER_TRAINEE_SALT    = aws_ssm_parameter.trainee_salt.arn
   }
 }
 
@@ -192,6 +223,11 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
 output "public_base_url" {
   description = "Point the Twilio number's voice webhook at <this>/twiml (POST)."
   value       = module.service.public_base_url
+}
+
+output "dashboard_url" {
+  description = "Open <this>?key=<SSM /pretexter-demo/dashboard-token> once; a cookie keeps you in."
+  value       = "${module.service.public_base_url}/dashboard"
 }
 
 output "ecr_repository_url" {

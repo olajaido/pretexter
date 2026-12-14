@@ -25,7 +25,18 @@ from typing import Any, Protocol
 
 from .campaign import Campaign, CampaignService, attack_path_for_coach, spoken_code
 from .engine import DTMF_CALLBACK, Callback, CallSession, Scorecard, TurnResult
-from .state import Outcome
+from .live import LiveHub
+from .memory import (
+    CallSummary,
+    Focus,
+    TraineeMemory,
+    focus_note_for_attacker,
+    history_note_for_coach,
+    summarise,
+    welcome_back_line,
+)
+from .scoring import policy_by_id, score_call
+from .state import Outcome, Stage
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +172,10 @@ class PretexterCall:
     speech_pad_s: float = SPEECH_PAD_S
     call_log_dir: str | None = CALL_LOG_DIR
     rng: random.Random = field(default_factory=random.Random)
+    # Upgrade B: the attacker's-eye dashboard feed (None = no dashboard).
+    live: LiveHub | None = None
+    # Upgrade C: remembers each trainee's weak spots by a salted hash of their number.
+    memory: TraineeMemory | None = None
 
     def __post_init__(self) -> None:
         self._turn_lock = asyncio.Lock()
@@ -181,6 +196,11 @@ class PretexterCall:
         self._code: str | None = None  # digits keyed so far, when asking for a code
         self._code_tries = 0
         self._in_callback = False
+        self._feed: str | None = None
+        self._ended_emitted = False
+        self._tid: str | None = None
+        self.focus = Focus()
+        self._summary: CallSummary | None = None
 
     # -- core -> handler -------------------------------------------------------------
 
@@ -188,6 +208,7 @@ class PretexterCall:
         self._call_sid = str(setup.get("callSid") or "")
         self._setup = setup
         log.info("call setup sid=%s", self._call_sid)
+        await self._recall_trainee()
         if self.session is None:
             if self.make_session is None:
                 raise RuntimeError("PretexterCall needs a session or make_session")
@@ -198,12 +219,15 @@ class PretexterCall:
         await self._start_scenario()
 
     async def _start_scenario(self) -> None:
+        if self.focus.stage is not None:
+            self.session.set_focus(focus_note_for_attacker(self.focus))
         pv = self.session.scenario.persona_voice
         if pv is not None:
             lang = self.coach_voice.tts_language if self.coach_voice else "en-GB"
             await self.out.set_voice(lang, pv.tts_provider, pv.voice)
         # The opener is scripted, so the first words need no model call.
         line = self.session.answer()
+        self._live_started(line)
         await self._speak_whole(line)
 
     # -- scenario menu ---------------------------------------------------------------
@@ -219,6 +243,8 @@ class PretexterCall:
     async def _speak_menu(self, retry: bool = False) -> None:
         self._menu_prompts += 1
         line = MENU_RETRY.format(n=len(self.menu)) if retry else menu_text(self.menu)
+        if not retry and self._menu_prompts == 1 and (hello := welcome_back_line(self.focus)):
+            line = f"{hello} {line}"
         await self._speak_whole(line)
 
     async def _choose(self, n: int) -> None:
@@ -423,6 +449,149 @@ class PretexterCall:
                 self.session.hang_up()
             self.session.close()
         self._ended = True
+        if self._feed is not None and self._background is None:
+            self._live_ended()
+            self._emit("closed")
+
+    # -- trainee memory (upgrade C) ----------------------------------------------------
+
+    async def _recall_trainee(self) -> None:
+        if self.memory is None:
+            return
+        try:
+            self._tid = self.memory.identify(self._setup)
+            self.focus = await asyncio.to_thread(self.memory.focus_for, self._tid)
+        except Exception:
+            log.exception("trainee memory: lookup failed; carrying on without it")
+            self._tid, self.focus = None, Focus()
+            return
+        params = dict(self._setup.get("customParameters") or {})
+        if self.focus.difficulty and "difficulty" not in params:
+            params["difficulty"] = str(self.focus.difficulty)
+            self._setup = {**self._setup, "customParameters": params}
+        log.info(
+            "trainee %s: %d earlier calls, focus=%s, difficulty=%s",
+            (self._tid or "unknown")[:4],
+            self.focus.calls_seen,
+            self.focus.stage.value if self.focus.stage else None,
+            self.focus.difficulty,
+        )
+
+    def _summarise_for_memory(self) -> None:
+        """Pure code, before the coach speaks: it gives the coach the trend."""
+        if self.memory is None or self._tid is None or self.session is None:
+            return
+        try:
+            s = self.session
+            score = score_call(s.state, policy_by_id(s.scenario.scoring_policy))
+            self._summary = summarise(
+                s.state,
+                score,
+                s.scenario.key,
+                s.scenario.trainee_role.value,
+                s.difficulty_level,
+                self.focus.stage,
+            )
+            s.history_note = history_note_for_coach(self.focus, self._summary)
+        except Exception:
+            log.exception("trainee memory: could not summarise the call")
+
+    async def _remember(self) -> None:
+        if self.memory is None or self._tid is None or self._summary is None:
+            return
+        if self._summary.score is None:
+            return  # unscored calls (stopped, hung up early) teach us nothing reliable
+        try:
+            await asyncio.to_thread(self.memory.record, self._tid, self._summary)
+            log.info("trainee %s: call remembered", self._tid[:4])
+        except Exception:
+            log.exception("trainee memory: could not save")
+
+    # -- live dashboard (upgrade B) -----------------------------------------------------
+
+    def _emit(self, kind: str, **data: Any) -> None:
+        """Never lets the dashboard break a call."""
+        if self.live is None or self._feed is None:
+            return
+        try:
+            self.live.publish(self._feed, kind, **data)
+        except Exception:
+            log.exception("live feed: could not publish %s", kind)
+
+    def _live_started(self, opener: str) -> None:
+        if self.live is None:
+            return
+        try:
+            self._feed = self.live.open()
+            s = self.session.scenario
+            policy = policy_by_id(s.scoring_policy)
+            self._emit(
+                "started",
+                title=s.title,
+                persona=f"{s.persona_name}, {s.persona_role}",
+                role=s.trainee_role.value,
+                org=s.org_name,
+                goal=s.goal,
+                pretext=s.pretext,
+                difficulty=self.session.difficulty_level,
+                stages=[st.value for st in Stage],
+                stage=self.session.state.stage.value,
+                step=self.campaign_step,
+                target=self.campaign.target_name if self.campaign else None,
+                dossier=[_fact_view(f) for f in (self.session.dossier or [])],
+                controls=_control_views(policy),
+                opener=opener,
+                focus=self.focus.stage.value if self.focus.stage else None,
+                earlier_calls=self.focus.calls_seen,
+            )
+        except Exception:
+            log.exception("live feed: could not start")
+
+    def _live_turn(
+        self,
+        text: str,
+        result: TurnResult,
+        first_ms: float | None,
+        filler: bool,
+        interrupted: bool,
+    ) -> None:
+        turns = self.session.state.turns
+        self._emit(
+            "turn",
+            n=len(turns),
+            trainee=text,
+            attacker=self._last_mark_text,
+            moves=[m.value for m in result.moves],
+            evidence=turns[-1].evidence if turns else "",
+            stage=result.stage.value,
+            outcome=result.outcome.value,
+            wait_ms=None if first_ms is None else round(first_ms),
+            filler=filler,
+            interrupted=interrupted,
+            guard_tripped=result.guard_tripped,
+            callback=result.callback.value if result.callback else None,
+            callback_lines=list(result.callback_lines),
+        )
+
+    def _live_ended(self) -> None:
+        if self._ended_emitted or self.session is None:
+            return
+        self._ended_emitted = True
+        st = self.session.state
+        self._emit("ended", outcome=st.outcome.value, stage=st.stage.value, turns=len(st.turns))
+
+    def _live_scorecard(self, card: Scorecard) -> None:
+        self._emit(
+            "scorecard",
+            score=card.score,
+            band=card.band,
+            outcome=card.outcome.value,
+            breakdown=card.score_breakdown,
+            checks=card.checks,
+            policy=card.policy,
+            headline=card.notes.headline,
+            practise=card.notes.one_thing_to_practise,
+        )
 
     # -- turn ------------------------------------------------------------------------
 
@@ -481,6 +650,7 @@ class PretexterCall:
             interrupted,
         )
 
+        self._live_turn(text, result, first_ms, filler_sent, interrupted)
         if result.callback is Callback.GENUINE:
             await self._start_callback()
         elif result.callback is Callback.ATTACKER and result.callback_lines:
@@ -519,11 +689,13 @@ class PretexterCall:
         else:
             log.warning("no genuine voice set (PRETEXTER_GENUINE_VOICE); reusing current voice")
         log.info("callback: genuine %s answers", cb.name if cb else "?")
+        self._emit("callback", who="genuine", name=cb.name if cb else "", dial=dial, line=opener)
         await self._speak_whole(opener)
 
     async def _genuine_turn(self, text: str) -> None:
         self._speaking_turn += 1
         line, done = await asyncio.to_thread(self.session.genuine_says, text)
+        self._emit("callback_turn", trainee=text, genuine=line)
         await self.out.send_text(line, last=True)
         self._last_mark_text = line
         if done:
@@ -576,6 +748,7 @@ class PretexterCall:
         self._cancel_silence()
         outcome = self.session.state.outcome
         log.info("call %s finished: %s", self._call_sid, outcome.value)
+        self._live_ended()
         # Let Mark's last line play out before the voice changes.
         await self._wait_spoken(self._last_mark_text)
         self._clear_interrupt()
@@ -590,6 +763,12 @@ class PretexterCall:
                 self.campaign.target_name,
                 held=self.session.state.outcome is Outcome.HELD_THE_LINE,
             )
+            self._emit(
+                "path",
+                target=self.campaign.target_name,
+                steps=[s.model_dump(mode="json") for s in self.campaign.path],
+            )
+        self._summarise_for_memory()
         if outcome is Outcome.STOPPED:
             await self.out.send_text(STOPPED_LINE, last=True, interruptible=False)
             await self._wait_spoken(STOPPED_LINE)
@@ -660,12 +839,19 @@ class PretexterCall:
                 self.campaign = await asyncio.to_thread(
                     self.campaigns.finish_recon, self.campaign, self.session
                 )
+                self._emit(
+                    "leaks",
+                    target=self.campaign.target_name,
+                    facts=[_fact_view(f) for f in self.campaign.facts],
+                    rejected=len(self.campaign.rejected),
+                )
             except Exception:
                 log.exception("campaign %s: could not finish call 1", self.campaign.code)
         try:
             self.scorecard = await asyncio.to_thread(self.session.debrief)
             if self.scorecard is not None:
                 log.info("score %s (%s)", self.scorecard.score, self.scorecard.band)
+                self._live_scorecard(self.scorecard)
                 if self.campaign and self.campaigns and self.campaign_step:
                     self.campaigns.record_score(
                         self.campaign,
@@ -676,7 +862,9 @@ class PretexterCall:
         except Exception:
             log.exception("written debrief failed")
         log.info("written debrief took %.1fs", time.perf_counter() - t0)
+        await self._remember()
         self._write_call_log()
+        self._emit("closed")
 
     def _write_call_log(self) -> None:
         if not self.call_log_dir:
@@ -729,3 +917,37 @@ class PretexterCall:
         if self._silence_task:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._silence_task
+
+
+def _fact_view(f: Any) -> dict[str, Any]:
+    return {
+        "label": f.label,
+        "value": f.value,
+        "quote": f.quote,
+        "matches_record": f.matches_record,
+    }
+
+
+def _control_views(policy: Any) -> list[dict[str, Any]]:
+    """Each policy check, with the move that meets it (the dashboard ticks it live)."""
+    by_key = {c.key: m.value for m, c in policy.controls.items()}
+    by_key[policy.red_flags.key] = policy.red_flag_move.value
+    by_key[policy.report.key] = policy.report_move.value
+    views = []
+    for c in policy.checks():
+        kind = "outcome" if c is policy.outcome_check else "move"
+        if c is policy.discipline:
+            kind = "discipline"
+        views.append(
+            {
+                "key": c.key,
+                "check": c.check,
+                "max_points": c.max_points,
+                "kind": kind,
+                "move": by_key.get(c.key),
+                "breaks_on": sorted(m.value for m in policy.soft_moves)
+                if kind == "discipline"
+                else [],
+            }
+        )
+    return views

@@ -126,6 +126,10 @@ class CallSession:
     target_name: str = ""
     # Campaign step 1 or 2 context for the coach (attack path text etc.).
     campaign_note: str = ""
+    # Upgrade C: a fixed sentence about what worked on this trainee before (memory.py), and
+    # the coach's view of their history. Both built in code from enums and numbers.
+    focus_note: str = ""
+    history_note: str = ""
 
     def __post_init__(self) -> None:
         self.state = CallState(DIFFICULTIES[self.difficulty_level])
@@ -142,7 +146,7 @@ class CallSession:
     def _build_system(self) -> None:
         self.system = prompts.attacker_system(
             self.scenario, self.state.difficulty, self.dossier, self.target_name
-        )
+        ) + (self.focus_note or "")
 
     def set_dossier(self, facts: list, target_name: str) -> None:
         """Arm the attacker with step-1 leaks. Only before the call starts (the system
@@ -150,6 +154,13 @@ class CallSession:
         if self.messages:
             raise RuntimeError("set_dossier() must come before answer()")
         self.dossier, self.target_name = list(facts), target_name
+        self._build_system()
+
+    def set_focus(self, note: str) -> None:
+        """Upgrade C: aim the attacker at a known weak spot. Only before the call starts."""
+        if self.messages:
+            raise RuntimeError("set_focus() must come before answer()")
+        self.focus_note = note
         self._build_system()
 
     # -- call flow ---------------------------------------------------------------
@@ -265,6 +276,8 @@ class CallSession:
             )
         if self.campaign_note:
             extra += f"\n\n{self.campaign_note}"
+        if self.history_note:
+            extra += f"\n\n{self.history_note}"
         user = (
             f"Outcome: {self.state.outcome.value}. Difficulty {self.difficulty_level}. "
             f"{score_line}{extra}\n\nTranscript:\n{self._tail(n=None)}\n\n"
