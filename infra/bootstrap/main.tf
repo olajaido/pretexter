@@ -28,10 +28,20 @@ variable "owner" {
   type        = string
 }
 
-variable "github_repo" {
-  description = "owner/name of the GitHub repository allowed to assume the CI roles."
+variable "github_oidc_sub_prefix" {
+  description = <<-EOT
+    Start of the GitHub OIDC "sub" claim for this repository, without the trailing colon.
+    Read it with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub (field
+    sub_claim_prefix). With GitHub's immutable subjects it carries the owner and repo IDs,
+    e.g. "repo:olajaido@102736714/pretexter@1487195671"; otherwise it is "repo:<owner>/<repo>".
+  EOT
   type        = string
-  default     = "olajaido/pretexter"
+  default     = "repo:olajaido@102736714/pretexter@1487195671"
+
+  validation {
+    condition     = can(regex("^repo:[^:]+/[^:]+$", var.github_oidc_sub_prefix))
+    error_message = "Use the sub_claim_prefix value, e.g. repo:owner@123/name@456 (no trailing colon)."
+  }
 }
 
 variable "create_github_oidc_provider" {
@@ -184,8 +194,8 @@ data "aws_iam_policy_document" "trust_plan" {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values = [
-        "repo:${var.github_repo}:pull_request",
-        "repo:${var.github_repo}:ref:refs/heads/main",
+        "${var.github_oidc_sub_prefix}:pull_request",
+        "${var.github_oidc_sub_prefix}:ref:refs/heads/main",
       ]
     }
   }
@@ -207,7 +217,7 @@ data "aws_iam_policy_document" "trust_apply" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${var.github_repo}:environment:demo"]
+      values   = ["${var.github_oidc_sub_prefix}:environment:demo"]
     }
   }
 }

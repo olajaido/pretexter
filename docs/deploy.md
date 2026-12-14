@@ -57,6 +57,14 @@ terraform apply -var owner=<your-handle>
 terraform output        # note the four values
 ```
 
+The CI roles trust the repo's OIDC `sub` claim prefix (`github_oidc_sub_prefix`). This repo
+uses GitHub's immutable subjects, so the prefix carries numeric IDs:
+`repo:olajaido@102736714/pretexter@1487195671`. For a fork or another repo, read yours with
+`gh api repos/<owner>/<repo>/actions/oidc/customization/sub` (field `sub_claim_prefix`) and pass
+`-var github_oidc_sub_prefix=...`. A mismatch shows up in CI as "Not authorized to perform
+sts:AssumeRoleWithWebIdentity"; CloudTrail's failed `AssumeRoleWithWebIdentity` events show the
+`sub` GitHub actually sent (`userIdentity.userName`).
+
 Keep `infra/bootstrap/terraform.tfstate` safe. It is gitignored, and it only describes the
 bucket and roles, with no secrets. The lock files are already committed; if `init` wants to
 change one, stop and ask (see below).
