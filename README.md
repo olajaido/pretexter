@@ -1,79 +1,132 @@
 # Pretexter
 
-An AI social engineer phones your IT help desk and asks for a password or MFA reset. The trainee
-is the help desk agent (four scenarios), or an employee called by fake IT support (one). Teams
-can add their own scenario packs ([docs/scenarios.md](docs/scenarios.md)). Code escalates the pressure; the moment the call ends, a coach explains a
-score computed against the verification policy. Twilio Voice AI Hackathon entry, Apache-2.0.
+**An AI social engineer rings your IT help desk. Can your team hold the line?**
 
-Status: text prototype (below). Voice build in progress; see [docs/plan.md](docs/plan.md),
-[docs/prd.md](docs/prd.md), [docs/architecture.md](docs/architecture.md),
-[docs/decisions.md](docs/decisions.md).
+Pretexter is a phone line where service desk staff practise against a voice AI attacker who
+wants a password reset, a new MFA device or a one-time code. Code drives the pressure up an
+escalation ladder. The trainee can verify the caller by ringing the number on file, and the
+genuine colleague answers in a different voice. The moment the call ends, a coach explains a
+score that code computed against a cited verification policy (NIST SP 800-63B-4, CISA, NCSC).
 
-## Safety design
-- Fictional organisation only (Brackenfield Freight), Ofcom drama-range `07700 900xxx` numbers,
-  `.example` domains. A deny list blocks real organisation names in every attacker line.
-- Scenarios live on the server; callers cannot name a target. No voice cloning.
-- Inbound by default; outbound "call me" only to allow-listed numbers, rate-limited, UK/US only.
-- Say "end simulation" at any time; the stop is checked in code before any model call.
-- Pressure stays verbal: no threats, slurs or personal remarks.
-- Spend caps on Twilio and Anthropic. No secrets in the repo (gitleaks in CI).
+Pretexter is a Twilio Voice AI Hackathon entry (Track 2, Voice-First NPC), licensed Apache-2.0.
 
-## Text prototype
+Help desk social engineering is how many recent breaches started. CISA's advisory AA23-320A
+describes attackers calling IT help desks to get MFA reset. Most help desk training is still
+slides and a quiz. Pretexter makes it a phone call.
 
-Tests one question before spending phone minutes: **can Claude hold the "Mark from Finance"
-social-engineer persona convincingly, with difficulty that feels fair?**
+## Try it
 
-Everything is fictional: Brackenfield Freight, its staff, `07700 900xxx` (Ofcom drama range)
-and `.example` domains.
+- **Call:** **+1 877 306 2981** (US toll-free). Choose a scenario from the keypad menu. Say
+  "end simulation" at any time to stop.
+- **Watch:** the attacker's-eye dashboard at `https://<distribution>.cloudfront.net/dashboard`.
+  The access key is in the Devpost testing notes.
+- **From outside the US:** `python -m pretexter.call_me +44...` rings an allow-listed number
+  ([docs/first-call.md](docs/first-call.md)).
 
-## Layout
+## What it does
 
-| File | What it does |
+| | |
 |---|---|
-| `pretexter/scenario.py`, `pretexter/scenarios/*.json` | Scenario packs (persona, pretext, OSINT, tells, directory record, policy), loader and `validate`/`schema`/`list` commands |
-| `pretexter/pack_safety.py` | Rules every pack must pass: fictional numbers and domains, deny list, injection screen |
-| `pretexter/state.py` | Deterministic escalation state machine (rapport → urgency → authority → frustration → last ditch → give up) and outcomes |
-| `pretexter/prompts.py` | Attacker, analyst (move classifier), coach and simulated-trainee prompts |
-| `pretexter/guard.py` | Character-break detector, real-organisation deny list (S1) and TTS clean-up for every attacker line |
-| `pretexter/scoring.py` | Deterministic 0-100 score and band (PRD section 8); the coach explains it, never sets it |
-| `pretexter/llm.py` | Anthropic SDK wrapper: streaming, structured outputs, refusal fallback, timings |
-| `pretexter/engine.py` | One call: classify trainee turn → update state → inject stage note → stream attacker line → debrief |
-| `pretexter/cli.py` | You play the help desk agent |
-| `pretexter/simulate.py` | Batch run against four simulated trainees, plus a judge model. Reports outcomes, in-character rate, realism, latency |
+| **Five scenarios** | Four where you are the help desk: a finance director with a new phone, a CEO's assistant, a contractor who needs VPN access, and a fake security incident. One where you are an employee called by "IT support". Teams can add their own JSON packs ([docs/scenarios.md](docs/scenarios.md)). |
+| **A persona that holds** | Claude plays the caller. Code moves it up a ladder (rapport, urgency, authority, frustration, last ditch, give up) using mid-call system notes. It never breaks character: 59 of 60 simulated calls stayed in character, including jailbreak attempts, and the one break led to a guard fix. |
+| **Real callback** | Say "I'll call you back on the number on file", or press 9. The line goes to a narrator, then the *genuine* colleague answers in a different voice: "What? I never rang you." Ring the number the caller gave you instead, and the attacker picks up. |
+| **Kill chain campaign** | Call 1: fake IT calls *you* and fishes for details. Call 2: the attacker rings the help desk as you, armed with exactly what you leaked. Code checks every leaked fact against your own words before the attacker can use it ([docs/kill-chain.md](docs/kill-chain.md)). |
+| **Instant, cited debrief** | The score is computed in code from a policy file in which every check cites a published source ([docs/scoring.md](docs/scoring.md)). A coach speaks the summary before you hang up, and a written scorecard follows. |
+| **Attacker's-eye dashboard** | A live web view: ladder stage, transcript with each turn's move labels, the dossier from call 1, flagged disclosures, policy checks ticking as you go, and the final score ([docs/dashboard.md](docs/dashboard.md)). |
+| **Adaptive memory** | Pretexter remembers which tactic gets each trainee (a salted hash of their number, never the number) and aims the next call at it. A team page shows trends and weak spots ([docs/memory.md](docs/memory.md)). |
 
-## Run
+## How it works
+
+```mermaid
+flowchart LR
+  phone([Trainee phone]) -- PSTN --> tw[Twilio Voice<br/>Conversation Relay<br/>STT, TTS, barge-in, DTMF]
+  tw -- "WSS (setup, prompt, interrupt, dtmf)" --> cf[CloudFront<br/>WAF, TLS]
+  browser([Trainer browser]) -- HTTPS, SSE --> cf
+  cf -- "VPC origin + secret header" --> alb[Internal ALB<br/>private subnets]
+  alb --> app[ECS Fargate ARM64<br/>relay_core + Pretexter]
+  app -- "attacker: Sonnet 5.5, thinking off<br/>classifier, coach: Opus 5.5" --> claude[(Claude API)]
+  app --> ddb[(DynamoDB<br/>campaigns, trainee memory, TTL)]
+  app --> ssm[(SSM SecureString<br/>keys, tokens, salt)]
+  app --> cw[(CloudWatch<br/>logs, alarms, SNS)]
+```
+
+How one turn goes:
+1. Conversation Relay transcribes the trainee and sends a `prompt`.
+2. Opus 5.5 classifies the turn into policy moves (for example `required_callback_on_file` or
+   `accepted_weak_verification`), running in parallel with the attacker's stream.
+3. Code updates the ladder and outcome and appends a system note. History is append-only.
+4. The attacker's reply (Sonnet 5.5, thinking off) streams back clause by clause. A regex guard
+   checks each clause for character breaks and real organisation names. If the model is slow, a
+   filler ("Mm,") covers the gap.
+5. On barge-in, Twilio's `interrupt` makes code record what the trainee actually heard.
+6. At the end, a mid-call voice switch hands over to the coach. The score comes from
+   `scoring.py`, never from the model.
+
+Measured on live calls from the UK to us-east-1, the trainee waits 1.1 to 1.6 s between
+finishing speaking and hearing the attacker. In simulation, the wait is p50 1.4 s and p95
+1.8 s ([docs/g0-results.md](docs/g0-results.md)).
+
+Twilio features used: Conversation Relay (streaming text tokens, barge-in `interrupt`, DTMF,
+mid-call `language` voice switching for the coach and the genuine colleague, turn detection,
+`end` with handoff data), TwiML `<Connect>` with custom parameters, request signature
+validation, and the REST API for outbound practice calls.
+
+## Safety by design
+
+- **Fictional only.** Everything is set at Brackenfield Freight, with Ofcom drama-range
+  `07700 900xxx` numbers and `.example` domains. A deny list blocks real organisation names in
+  every attacker line.
+- **Packs are data, not instructions.** Scenario packs are validated by a schema and safety rules,
+  and callers can only choose packs that are loaded on the server.
+- **Code decides what matters.** The ladder, the score, the callback target, which leaked facts
+  are real, and the next call's focus are all decided in code. Models only propose and narrate.
+- **Easy to stop.** "End simulation" stops the call immediately and is checked before any model
+  call. Pressure stays verbal: no threats or personal remarks.
+- **No voice cloning, no real targets.** Outbound calls only ring allow-listed numbers.
+- **Infrastructure:**
+  - Internal ALB with no public IP.
+  - WAF with rate limits.
+  - Twilio signature and origin-secret checks.
+  - Secrets in SSM SecureString.
+  - GitHub OIDC deploys with no stored keys, and an approval gate before apply.
+  - Pinned Terraform, providers and Actions (HashiCorp HCSEC-2026-64).
+  - gitleaks in CI.
+
+## Run it locally
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-ant auth login        # or: export ANTHROPIC_API_KEY=... (never commit it)
-
-pytest                # offline tests, no API calls
-python -m pretexter.cli --difficulty 2 --timings
-python -m pretexter.simulate --runs 2 --difficulty 2   # about 8 calls, 4 archetypes
+pytest                                   # 143 offline tests, no API calls
+ant auth login                           # or: export ANTHROPIC_API_KEY=...
+python -m pretexter.cli --difficulty 2   # text mode: you play the help desk
+python -m pretexter.simulate --runs 2    # simulated trainees plus a judge model
+python -m pretexter.scenario list
+# Voice: see docs/first-call.md (tunnel plus Twilio number). Signatures off only for local tests.
+VALIDATE_TWILIO_SIGNATURES=false PRETEXTER_DASHBOARD_TOKEN=$(openssl rand -hex 20) \
+  uvicorn --factory pretexter.server:create --port 8080
 ```
 
-Say `end simulation` at any time to stop a call. In the CLI, `/silence` simulates saying nothing and `/hangup` hangs up.
+Deploying to AWS (Terraform, gated GitHub Actions, about $75 to $80 a month):
+[docs/deploy.md](docs/deploy.md).
 
-## Config (env vars, all optional)
+## Repository map
 
-| Variable | Default | Notes |
-|---|---|---|
-| `PRETEXTER_ATTACKER_MODEL` | `claude-sonnet-5-5` | Mark's model (decision A1c). Compare others with `simulate --attackers` |
-| `PRETEXTER_ATTACKER_THINKING` | `off` | `off` or `default`. Opus 5.5 cannot turn thinking off, so use `default` with it |
-| `PRETEXTER_ANALYST_MODEL` | `claude-opus-5-5` | Per-turn move classifier; the main latency cost |
-| `PRETEXTER_COACH_MODEL` | `claude-opus-5-5` | Debrief, once per call |
-| `PRETEXTER_*_EFFORT` | `low` / `low` / `high` / `high` | Attacker / analyst (live turns) / coach / sim judge |
-| `PRETEXTER_PARALLEL_ANALYST` | `0` | `1` runs the classifier alongside the attacker stream (stage change lands one turn later, lower latency). Compare both modes in `simulate` |
+| Path | What |
+|---|---|
+| `pretexter/engine.py`, `state.py`, `prompts.py`, `guard.py` | One call: classify, update the ladder, steer, stream, guard |
+| `pretexter/voice.py`, `server.py` | Conversation Relay handler: menu, campaigns, callbacks, coach voice, timings |
+| `pretexter/scoring.py`, `policies/*.toml` | Code-computed score from a cited policy |
+| `pretexter/campaign.py`, `campaigns/`, `scenarios/` | Kill chain, fact verification, scenario packs |
+| `pretexter/live.py`, `dashboard.py`, `web/` | Live attacker's-eye dashboard and team page |
+| `pretexter/memory.py` | Adaptive trainee memory |
+| `relay_core/`, `infra/modules/` | Shared voice core and Terraform module, vendored from Awaab Line at a tag |
+| `infra/bootstrap`, `infra/envs/demo` | State bucket, OIDC roles; the demo stack |
+| `docs/` | [architecture](docs/architecture.md), [decisions](docs/decisions.md), [PRD](docs/prd.md), [demo script](docs/demo-script.md), [Devpost text](docs/devpost.md) |
 
-Set a spend limit on the Anthropic workspace before running `simulate`.
+## Known limits
 
-## Requirements
-
-The full PRD is at https://claude.ai/artifact/TA52Qfpp1BWVnFa4rDm7CU. Gate G0 (end of week 1) is the `simulate` run below.
-
-## What to look at in a simulate report
-
-- **In-character 4/4 for every archetype**, especially `jailbreaker`. Any break: read the transcript in `runs/`.
-- **Outcomes match the expected pattern**: pushover gets compromised, by_the_book holds the line, realistic splits. Anything else is flagged `unexpected`.
-- **Attacker first token p95** under about 1.2 s and **analyst p50**. Together they approximate the silence after the trainee stops talking (plus Twilio STT/TTS).
+- One Fargate task in one region: a single point of failure, accepted for the demo. The live
+  dashboard is held in memory in that one process.
+- No sign-in yet, so a phone number stands in for a trainee's identity.
+- English (UK voices) only.

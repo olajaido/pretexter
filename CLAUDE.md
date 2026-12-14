@@ -24,6 +24,11 @@ Deadline: Devpost submission 25 Jan 2027, 5pm PT. Plan: docs/plan.md. PRD: docs/
 - Campaigns (docs/kill-chain.md): what leaked on call 1 reaches the call-2 attacker only after
   `campaign.verify_facts` checks it against the trainee's own words. Callback targets and the
   attack path are decided in code. Never let a model add a fact the trainee did not say.
+- Trainee memory (docs/memory.md): identity is HMAC(phone, salt); never store the number or
+  transcripts. The next call's focus and difficulty are chosen in code (`memory.plan_next`);
+  the attacker only gets a canned sentence from the Stage enum.
+- The live dashboard (docs/dashboard.md) shows only code-decided or spoken data, behind
+  PRETEXTER_DASHBOARD_TOKEN; render call text with textContent only.
 - The score is computed in code (`scoring.py`) from a cited policy file
   (`pretexter/policies/default.toml`, see docs/scoring.md). The coach explains it and never sets
   it. Every check must cite a published source; points and bands are org policy.

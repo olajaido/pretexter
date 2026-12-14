@@ -136,6 +136,20 @@ resource "aws_ssm_parameter" "dashboard_token" {
   value       = random_password.dashboard_token.result
 }
 
+# Upgrade C: trainees are identified by HMAC(phone number, this salt); the number is never
+# stored. Rotating the salt (taint) starts every trainee's history afresh.
+resource "random_password" "trainee_salt" {
+  length  = 48
+  special = false
+}
+
+resource "aws_ssm_parameter" "trainee_salt" {
+  name        = "/${local.name}/trainee-salt"
+  description = "HMAC salt for pseudonymous trainee ids (adaptive memory)."
+  type        = "SecureString"
+  value       = random_password.trainee_salt.result
+}
+
 data "aws_ssm_parameter" "twilio_auth_token" {
   name            = "/${local.name}/twilio-auth-token"
   with_decryption = false
@@ -174,6 +188,7 @@ module "service" {
     TWILIO_AUTH_TOKEN         = data.aws_ssm_parameter.twilio_auth_token.arn
     ANTHROPIC_API_KEY         = data.aws_ssm_parameter.anthropic_api_key.arn
     PRETEXTER_DASHBOARD_TOKEN = aws_ssm_parameter.dashboard_token.arn
+    PRETEXTER_TRAINEE_SALT    = aws_ssm_parameter.trainee_salt.arn
   }
 }
 

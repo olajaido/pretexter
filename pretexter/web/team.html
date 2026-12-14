@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pretexter · team</title>
+<link rel="stylesheet" href="/dashboard/static/app.css">
+<script src="/dashboard/static/team.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">PRETEXTER <span>team progress</span></div>
+  <nav class="tabs"><a href="/dashboard">Live calls</a><a class="on" href="/dashboard/team">Team</a></nav>
+</header>
+<main class="team">
+  <p class="hint">Trainees are pseudonymous: a salted hash of their phone number, never the number.
+    Weak spot and next focus are chosen in code from their last five scored calls.</p>
+  <table>
+    <thead><tr><th>Trainee</th><th>Calls</th><th>Last call</th><th>Outcome</th><th>Score trend</th><th>Weak spot (next focus)</th><th>Most-missed control</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="7" class="empty">No scored calls yet.</td></tr></tbody>
+  </table>
+</main>
+</body>
+</html>

@@ -10,7 +10,7 @@
 <body>
 <header class="top">
   <div class="brand">PRETEXTER <span>attacker's view</span></div>
-  <div id="conn" class="conn">connecting…</div>
+  <nav class="tabs"><a class="on" href="/dashboard">Live calls</a><a id="team-link" href="/dashboard/team">Team</a><span id="conn" class="conn">connecting…</span></nav>
 </header>
 <div class="layout">
   <nav class="calls">
@@ -22,6 +22,7 @@
       <div>
         <h1 id="title"></h1>
         <p class="persona" id="persona"></p>
+        <p class="focus" id="focus" hidden></p>
       </div>
       <div class="status"><span id="outcome" class="pill">in progress</span></div>
     </section>
